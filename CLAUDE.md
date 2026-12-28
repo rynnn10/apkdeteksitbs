@@ -108,6 +108,7 @@ App version is duplicated in three places that must be bumped together: `backend
 
 Newest first. Keep this updated on every change so a future session (or a fresh Claude instance) can pick up context without re-deriving it from git log. One entry per logical change, not per file.
 
+- **v2.11.1** (2026-12-28) — `Updater.kt` rebuilt after UCard's `update.gd`: non-cancelable custom dialog, per-version cards, download progress, Update/Pasang/Coba lagi, checked in `onResume`. `rilis.ps1` prints TERBIT only once `releases/latest` points at the new tag; tell the user only then.
 - **v2.11.0** (2026-12-28) — New YOLOv8n from clean data (26/60 epochs, Colab GPU quota ran out; val mAP50 0.995 / mAP50-95 0.90, val frames come from the same videos as train so it is optimistic). Exported on CPU from Drive `best.pt`; TF.js conversion needs the Python 3.13 workarounds now in CELL 6. Output is [1,1000,6]. `rilis.ps1 -TanpaPasang` publishes without installing.
 - **v2.10.2** (2026-12-28) — `onReceivedError` toasts only for the main frame (the XHR probe for the optional ONNX model raised an error toast every time Deteksi Baru opened); tab/button labels forced to one line, shorter subtitle.
 - **v2.10.1** (2026-12-28) — Activity locked to portrait in the manifest; gear popup is now "Pengaturan" (collapsible `<details>` sections) with a separate "Riwayat Update" view. Note: `adb shell uiautomator dump` can switch the phone's auto-rotate on; avoid it on the user's phone.

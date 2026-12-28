@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        Updater.installPending(this) // back from the "install unknown apps" setting
+        Updater.check(this) // on launch and on every return to the app (throttled)
     }
 
     /** ACTION_IMAGE_CAPTURE straight to the system camera app, writing to a FileProvider Uri —
@@ -105,8 +105,6 @@ class MainActivity : ComponentActivity() {
                     .show()
             }
         })
-
-        Updater.check(this)
 
         setContent {
             TBSDeteksiTheme {

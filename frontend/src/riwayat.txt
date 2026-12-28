@@ -1,3 +1,7 @@
+## 2.11.1 (2026-12-28)
+- Jendela update baru dengan bar unduhan
+- Update juga dicek saat kembali ke aplikasi
+
 ## 2.11.0 (2026-12-28)
 - Model AI baru, dilatih ulang dari nol dengan data yang sudah dibersihkan
 

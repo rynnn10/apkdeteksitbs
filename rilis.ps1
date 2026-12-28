@@ -54,3 +54,12 @@ Copy-Item frontend\src\riwayat.txt build\rilis\riwayat.txt -Force
 gh release create "v$v" "build\rilis\TBSDeteksi-v$v.apk" build\rilis\TBSDeteksi.apk build\rilis\riwayat.txt `
     --repo $Repo --title "TBS Deteksi $v" --notes-file build\rilis\catatan.txt --target (git rev-parse HEAD) --latest
 Assert-Ok "terbitkan rilis"
+
+# baru dianggap terbit kalau alamat "latest" yang dibaca aplikasi sudah menunjuk versi ini
+foreach ($i in 1..30) {
+    if ("$(curl.exe -sI https://github.com/$Repo/releases/latest | Select-String "^location:")".Trim().EndsWith("/v$v")) {
+        Write-Host "TERBIT: v$v" -ForegroundColor Green; exit 0
+    }
+    Start-Sleep 10
+}
+throw "v$v belum muncul sebagai versi terbaru"
