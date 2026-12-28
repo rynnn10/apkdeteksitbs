@@ -3,7 +3,7 @@ YOLOv8 Training for TBS Object Detection — Google Colab
 ========================================================
 Copy each CELL block into a Colab cell and run sequentially.
 
-Output: hasil_tbs.zip (yolov8_tbs.pt, ONNX, TF.js, labels.txt)
+Output: hasil_tbs.zip (yolov8_tbs.pt, ONNX, labels.txt)
 Place best.pt in backend/model_output/yolov8_tbs.pt
 
 Updated: Kamis, 16-07-2026 18:00 WIB | Fixed CELL 3's train_dir/val_dir: a naive
@@ -28,7 +28,7 @@ version number (see backend/main.py APP_VERSION for that).
 # ============================================================
 # CELL 1: Install dependencies
 # ============================================================
-!pip install ultralytics roboflow tensorflowjs -q
+!pip install ultralytics roboflow -q
 
 # ============================================================
 # CELL 2: Download dataset from Roboflow
@@ -183,18 +183,6 @@ bg_images = (
 )
 add_negatives(bg_images, prefix="bg")
 
-# 2) Upload your OWN background photos (recommended, do this too).
-# Generic internet photos help, but real photos of what's actually behind
-# your TBS when you take a picture (your ground, your grass, your lighting)
-# fix false positives much more effectively. A file-picker dialog will pop
-# up — click Cancel there if you don't have any photos ready yet, the rest
-# of this cell still runs fine with 0 uploaded.
-from google.colab import files
-
-print("Upload your own background/negative photos (no TBS in them), or Cancel to skip:")
-uploaded_negatives = files.upload()
-add_negatives(list(uploaded_negatives.keys()), prefix="own")
-
 # 3) Auto-download and merge more labeled TBS datasets (more real examples,
 # not just negatives). Class names differ slightly between datasets ("masak"
 # vs "TBS masak"), so build_class_index_map() matches them by normalized name
@@ -233,6 +221,48 @@ for workspace, project_slug in EXTRA_DATASETS:
         print(f"⚠ No match for these classes, their boxes will be dropped: {unmapped}")
 
     merge_positive_dataset(extra_dataset.location, extra_class_map, prefix=project_slug)
+
+# ============================================================
+# CELL 3.2: Zenodo 11114885 outdoor FFB photos (CC BY 4.0, MunirahRosbi)
+# Class folders only, one bunch per photo: the box comes from the current model
+# (largest detection), the class from the folder. "Damaged" is skipped.
+# ============================================================
+import subprocess, urllib.request, json, collections, cv2
+from PIL import Image
+from ultralytics import YOLO
+
+meta = json.load(urllib.request.urlopen("https://zenodo.org/api/records/11114885"))
+for f in meta["files"]:
+    name = "/content/" + os.path.basename(f["key"])
+    subprocess.run(["wget", "-q", "-O", name, f["links"]["self"]], check=True)
+    subprocess.run(["unzip", "-q", "-o", name, "-d", "/content/zen"], check=True)
+
+urllib.request.urlretrieve("https://raw.githubusercontent.com/rynnn10/apkdeteksitbs/main/backend/model_output/yolov8_tbs.pt", "/content/lama.pt")
+boxer = YOLO("/content/lama.pt")
+ZEN = {"ripe": "TBS masak", "overripe": "Terlalu masak", "unripe": "TBS mentah", "empty": "Janjang kosong"}
+# Owner's judgement (2026-12-28) on the 15 ripe/overripe photos the model disputed
+OWNER = {**dict.fromkeys([138, 249, 116, 245, 50, 243, 149, 127], "TBS masak"),
+         **dict.fromkeys([184, 265, 267, 266, 155, 161, 124], "Terlalu masak")}
+photos = sorted(q for q in glob.glob("/content/zen/**/*", recursive=True) if q.lower().endswith(".jpg"))
+added = collections.Counter()
+for n, p in enumerate(photos):
+    kelas = os.path.basename(os.path.dirname(p)).replace("Train", "").replace("Test", "").lower()
+    if kelas not in ZEN:
+        continue
+    im = Image.fromarray(cv2.imread(p)[:, :, ::-1].copy())  # PIL chokes on these photos' EXIF
+    im.thumbnail((1280, 1280))
+    r = boxer.predict(im, conf=0.05, agnostic_nms=True, verbose=False)[0]
+    if not len(r.boxes):
+        continue
+    i = max(range(len(r.boxes)), key=lambda j: float(r.boxes.xywhn[j][2] * r.boxes.xywhn[j][3]))
+    x, y, w, h = r.boxes.xywhn[i].tolist()
+    label = OWNER.get(n, ZEN[kelas])
+    base = f"zen_{n:04d}_{kelas}"
+    im.save(os.path.join(extra_images_dir, base + ".jpg"), quality=92)
+    with open(os.path.join(extra_labels_dir, base + ".txt"), "w") as out:
+        out.write(f"{cfg['names'].index(label)} {x:.6f} {y:.6f} {w:.6f} {h:.6f}\n")
+    added[label] += 1
+print("Zenodo added:", dict(added))
 
 # ============================================================
 # CELL 3.5 (recommended, run this before CELL 4): Check train/val data leakage
@@ -288,11 +318,10 @@ for i in leaked:
 print(f"Removed {len(leaked)} leaking images from training data.")
 
 # ============================================================
-# CELL 4: Train YOLOv8 from scratch
-# Always starts from yolov8n.pt: the old yolov8_tbs.pt was trained on leaked
-# data, so fine-tuning from it would carry the memorised answers over.
-# Progress is saved to Google Drive; if Colab disconnects, run cells 1-4 again
-# and it resumes. For a brand-new run, delete the Drive folder first.
+# CELL 4: Train YOLOv8s (small) from scratch
+# Bigger than the old nano model: better on look-alike classes, ~3x slower on the
+# phone. Progress is saved to Google Drive; if Colab disconnects, run cells 1-4
+# again and it resumes. For a brand-new run, delete the Drive folder first.
 # ============================================================
 import os
 import torch
@@ -301,28 +330,27 @@ from ultralytics import YOLO
 
 assert torch.cuda.is_available(), "No GPU: Runtime > Change runtime type > T4 GPU, then re-run from CELL 1"
 drive.mount("/content/drive")
-RUN = "/content/drive/MyDrive/tbs_train/bersih"
+RUN = "/content/drive/MyDrive/tbs_train/besar"
 last = f"{RUN}/weights/last.pt"
 
 if os.path.exists(last):
     YOLO(last).train(resume=True)
 else:
-    YOLO("yolov8n.pt").train(
+    YOLO("yolov8s.pt").train(
         data=data_yaml, epochs=60, patience=10, imgsz=640, batch=16, device=0,
-        project="/content/drive/MyDrive/tbs_train", name="bersih", exist_ok=True,
+        project="/content/drive/MyDrive/tbs_train", name="besar", exist_ok=True,
     )
 
 # ============================================================
-# CELL 5: Evaluate
+# CELL 5: Evaluate, old model vs new on the same validation photos
 # ============================================================
-model = YOLO(f"{RUN}/weights/best.pt")
-metrics = model.val(data=data_yaml)
-print(f"mAP50: {metrics.box.map50:.3f}")
-print(f"mAP50-95: {metrics.box.map:.3f}")
-print(metrics.box.maps)  # per class
+for label, path in (("LAMA", "/content/lama.pt"), ("BARU", f"{RUN}/weights/best.pt")):
+    metrics = YOLO(path).val(data=data_yaml, verbose=False)
+    print(f"{label}: mAP50 {metrics.box.map50:.3f}  mAP50-95 {metrics.box.map:.3f}")
+    print(dict(zip(cfg["names"], (round(float(v), 3) for v in metrics.box.maps))))
 
 # ============================================================
-# CELL 6: Export for the app (server .pt, TF.js, ONNX) and download one zip
+# CELL 6: Export for the app (server .pt and ONNX) and download one zip
 # ============================================================
 import shutil
 from google.colab import files
@@ -330,21 +358,9 @@ from google.colab import files
 os.makedirs("/content/hasil", exist_ok=True)
 shutil.copy(f"{RUN}/weights/best.pt", "/content/hasil/yolov8_tbs.pt")
 os.chdir("/content/hasil")
-YOLO("yolov8_tbs.pt").export(format="saved_model", imgsz=640, nms=True)
-# Colab's Python 3.13 breaks tensorflowjs_converter: stub the unused imports, restore
-# the numpy aliases, skip the outdated op list (TF.js runs TensorScatterUpdate).
-open("/content/conv.py", "w").write(chr(10).join([
-    "import sys, types, numpy as np",
-    "np.object, np.int, np.float, np.str = object, int, float, str",
-    "sys.modules['tensorflow_decision_forests'] = types.ModuleType('tensorflow_decision_forests')",
-    "sys.modules['tensorflow_hub'] = types.ModuleType('tensorflow_hub')",
-    "from tensorflowjs.converters.converter import pip_main",
-    "sys.exit(pip_main())"]))
-!pip install -q -U packaging setuptools
-!python /content/conv.py --skip_op_check --input_format=tf_saved_model --output_format=tfjs_graph_model yolov8_tbs_saved_model model_tfjs_yolo
 YOLO("yolov8_tbs.pt").export(format="onnx", imgsz=640, nms=True)
 with open("labels.txt", "w") as f:
     f.write("".join(n + "\n" for n in cfg["names"]))
-!zip -r /content/hasil_tbs.zip yolov8_tbs.pt yolov8_tbs.onnx model_tfjs_yolo labels.txt
+!zip -r /content/hasil_tbs.zip yolov8_tbs.pt yolov8_tbs.onnx labels.txt
 os.chdir("/content")
 files.download("/content/hasil_tbs.zip")
