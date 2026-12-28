@@ -1,0 +1,20 @@
+# Disalin ke .github/workflows/ tiap repo rilis: begitu rilis terbit, portofolio langsung sinkron.
+# Butuh secret SITE_TOKEN (fine-grained token: hanya repo rynnn10.github.io, izin Actions: Read and write).
+name: Beritahu portofolio
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.SITE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "SITE_TOKEN belum dipasang; web menunggu jadwal tiap jam"
+          else
+            gh workflow run versions.yml -R rynnn10/rynnn10.github.io
+          fi
