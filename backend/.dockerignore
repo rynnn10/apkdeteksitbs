@@ -1,0 +1,8 @@
+uploads/
+__pycache__/
+*.db
+.venv/
+model_output/*.keras
+model_output/*.h5
+model_output/*.tflite
+model_output/model_info.json

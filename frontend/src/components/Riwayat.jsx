@@ -1,6 +1,7 @@
-/* Updated: Rabu, 15-07-2026 13:10 WIB | v2.5.0 | Fix: history was fetched from relative /api, which never resolves inside the APK (file:// origin) — now uses saved server IP */
+/* Updated: Kamis, 16-07-2026 13:00 WIB | v2.6.9 | Skip the /api/history fetch entirely when there's no server reachable — no more "file:// not supported" console error */
 import React, { useState, useEffect } from "react";
-import { getApiBase } from "../lib/apiBase";
+import { History, Inbox, RefreshCw } from "lucide-react";
+import { getApiBase, canReachServer } from "../lib/apiBase";
 
 const WARNA_MAP = {
   mentah: { bg: "#FEE2E2", text: "#DC2626" },
@@ -29,6 +30,11 @@ export default function Riwayat() {
   }, []);
 
   const fetchHistory = async () => {
+    if (!canReachServer()) {
+      setHistory(loadLocalHistory());
+      setLoading(false);
+      return;
+    }
     try {
       const res = await fetch(`${getApiBase()}/api/history?limit=50`);
       const data = await res.json();
@@ -65,7 +71,7 @@ export default function Riwayat() {
   if (history.length === 0) {
     return (
       <div className="empty-state">
-        <div className="empty-icon">📭</div>
+        <Inbox size={48} className="empty-icon" />
         <p>Belum ada riwayat deteksi.</p>
         <p style={{ fontSize: "0.8rem" }}>
           Lakukan deteksi untuk melihat hasil di sini.
@@ -76,7 +82,10 @@ export default function Riwayat() {
 
   return (
     <div>
-      <h3 className="card-title">📋 Riwayat Deteksi ({history.length})</h3>
+      <h3 className="card-title">
+        <History size={18} style={{ verticalAlign: "-3px", marginRight: 6 }} />
+        Riwayat Deteksi ({history.length})
+      </h3>
       <div className="history-list">
         {history.map((item) => {
           const w = WARNA_MAP[item.kelas] || { bg: "#f3f4f6", text: "#374151" };
@@ -86,9 +95,9 @@ export default function Riwayat() {
                 <img
                   src={
                     item.image_data ||
-                    item.image_path
+                    `${getApiBase()}${item.image_path
                       .replace(/\\/g, "/")
-                      .replace(/^.*\/uploads\//, "/uploads/")
+                      .replace(/^.*\/uploads\//, "/uploads/")}`
                   }
                   alt={item.kelas}
                   className="history-thumb"
@@ -99,7 +108,10 @@ export default function Riwayat() {
               )}
               <div className="history-info">
                 <div className="history-kelas">
-                  {item.kelas.replace("_", " ")}
+                  {item.kelas
+                    .split("|")
+                    .map((k) => k.replace(/_/g, " "))
+                    .join(", ")}
                 </div>
                 <div className="history-meta">{formatDate(item.timestamp)}</div>
                 <div className="history-meta">{item.rekomendasi}</div>
@@ -119,7 +131,7 @@ export default function Riwayat() {
         onClick={fetchHistory}
         style={{ marginTop: 12 }}
       >
-        🔄 Refresh
+        <RefreshCw size={16} /> Refresh
       </button>
     </div>
   );

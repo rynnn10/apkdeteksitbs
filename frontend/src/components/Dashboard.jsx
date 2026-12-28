@@ -1,6 +1,7 @@
-/* Updated: Rabu, 15-07-2026 13:10 WIB | v2.5.0 | Fix: stats fetched from relative /api, never resolved inside the APK (file:// origin) — now uses saved server IP */
+/* Updated: Kamis, 16-07-2026 13:00 WIB | v2.6.9 | Skip the /api/stats fetch entirely when there's no server reachable — no more "file:// not supported" console error */
 import React, { useState, useEffect } from "react";
-import { getApiBase } from "../lib/apiBase";
+import { LayoutDashboard, BarChart3, RefreshCw, PieChart as PieChartIcon } from "lucide-react";
+import { getApiBase, canReachServer } from "../lib/apiBase";
 import {
   PieChart,
   Pie,
@@ -37,11 +38,17 @@ function buildStatsFromHistory(history) {
   const per_kategori = {};
   const daily = {};
   history.forEach((item) => {
-    const kelas = item.kelas || "tidak_dikenal";
-    per_kategori[kelas] = (per_kategori[kelas] || 0) + 1;
+    // ponytail: item.kelas is "|"-joined for multi-TBS photos (e.g. "matang|mentah") —
+    // count each real class, not the whole joined string as one fake category.
+    const kelasList = (item.kelas || "tidak_dikenal").split("|");
     const tgl = item.timestamp?.slice(0, 10) || "";
-    if (!daily[tgl]) daily[tgl] = {};
-    daily[tgl][kelas] = (daily[tgl][kelas] || 0) + 1;
+    // same window as the server's get_stats(): the chart is "last 7 days"
+    const recent = tgl >= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    if (recent && !daily[tgl]) daily[tgl] = {};
+    kelasList.forEach((kelas) => {
+      per_kategori[kelas] = (per_kategori[kelas] || 0) + 1;
+      if (recent) daily[tgl][kelas] = (daily[tgl][kelas] || 0) + 1;
+    });
   });
   return {
     total: history.length,
@@ -67,6 +74,12 @@ export default function Dashboard() {
   }, []);
 
   const fetchStats = async () => {
+    if (!canReachServer()) {
+      const localHistory = loadLocalHistory();
+      setStats(localHistory.length ? buildStatsFromHistory(localHistory) : null);
+      setLoading(false);
+      return;
+    }
     try {
       const res = await fetch(`${getApiBase()}/api/stats`);
       const serverData = await res.json();
@@ -103,7 +116,7 @@ export default function Dashboard() {
   if (!stats || stats.total === 0) {
     return (
       <div className="empty-state">
-        <div className="empty-icon">📊</div>
+        <LayoutDashboard size={48} className="empty-icon" />
         <p>Belum ada data untuk dashboard.</p>
         <p style={{ fontSize: "0.8rem" }}>
           Lakukan beberapa deteksi terlebih dahulu.
@@ -132,7 +145,10 @@ export default function Dashboard() {
 
   return (
     <div>
-      <h3 className="card-title">📊 Dashboard Statistik</h3>
+      <h3 className="card-title">
+        <LayoutDashboard size={18} style={{ verticalAlign: "-3px", marginRight: 6 }} />
+        Dashboard Statistik
+      </h3>
 
       {/* Stat cards */}
       <div className="stats-grid">
@@ -158,20 +174,12 @@ export default function Dashboard() {
       {/* Pie chart */}
       <div className="card">
         <h4 className="card-title" style={{ fontSize: "0.95rem" }}>
+          <PieChartIcon size={16} style={{ verticalAlign: "-3px", marginRight: 5 }} />
           Distribusi Kematangan TBS
         </h4>
         <ResponsiveContainer width="100%" height={260}>
           <PieChart>
-            <Pie
-              data={pieData}
-              cx="50%"
-              cy="50%"
-              outerRadius={90}
-              dataKey="value"
-              label={({ name, percent }) =>
-                `${name} ${(percent * 100).toFixed(0)}%`
-              }
-            >
+            <Pie data={pieData} cx="50%" cy="50%" outerRadius={90} dataKey="value">
               {pieData.map((entry) => (
                 <Cell
                   key={entry.originalName}
@@ -180,6 +188,7 @@ export default function Dashboard() {
               ))}
             </Pie>
             <Tooltip />
+            <Legend wrapperStyle={{ fontSize: "0.75rem" }} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -188,6 +197,7 @@ export default function Dashboard() {
       {dailyData.length > 0 && (
         <div className="card">
           <h4 className="card-title" style={{ fontSize: "0.95rem" }}>
+            <BarChart3 size={16} style={{ verticalAlign: "-3px", marginRight: 5 }} />
             Tren Harian (7 Hari Terakhir)
           </h4>
           <ResponsiveContainer width="100%" height={260}>
@@ -216,7 +226,7 @@ export default function Dashboard() {
         onClick={fetchStats}
         style={{ marginTop: 4 }}
       >
-        🔄 Refresh Dashboard
+        <RefreshCw size={16} /> Refresh Dashboard
       </button>
     </div>
   );

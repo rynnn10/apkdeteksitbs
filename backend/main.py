@@ -6,7 +6,7 @@ TBS Deteksi Kelapa Sawit — Fullstack App
   Gambar: /uploads/
 
 Now with YOLOv8 object detection (multiple TBS per image) + confidence thresholds for non-TBS rejection.
-Updated: Rabu, 15-07-2026 22:20 WIB | v2.6.1
+Updated: Senin, 20-07-2026 11:30 WIB | v2.9.10
 """
 import os
 import sys
@@ -14,7 +14,7 @@ import json
 import socket
 import subprocess
 from datetime import datetime
-from fastapi import FastAPI, File, UploadFile, Form, Request
+from fastapi import FastAPI, File, UploadFile, Form, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,8 +24,8 @@ import io
 from model_handler import get_detector
 from database import init_db, save_detection, get_all_history, get_stats
 
-APP_VERSION = "2.6.1"
-BUILD_DATE = "Rabu, 15-07-2026 13:10 WIB"
+APP_VERSION = "2.10.0"
+BUILD_DATE = "Senin, 28-12-2026"
 
 DEV_MODE = "--dev" in sys.argv
 
@@ -81,7 +81,10 @@ async def predict(
     longitude: float = Form(None),
 ):
     contents = await file.read()
-    image = Image.open(io.BytesIO(contents)).convert("RGB")
+    try:
+        image = Image.open(io.BytesIO(contents)).convert("RGB")
+    except Exception:
+        raise HTTPException(status_code=400, detail="File bukan gambar yang bisa dibaca.")
 
     detector = get_detector()
     detections, img_w, img_h = detector.predict(image)

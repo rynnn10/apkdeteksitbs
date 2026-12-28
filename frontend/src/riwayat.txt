@@ -1,0 +1,6 @@
+## 2.10.0 (2026-12-28)
+- Aplikasi bisa update sendiri dari dalam aplikasi
+- Tidak ada lagi hasil tebakan acak saat tandan tidak ditemukan
+- Grafik 7 hari hanya menghitung 7 hari terakhir
+- Ukuran aplikasi lebih kecil
+- Riwayat versi di menu Tentang Aplikasi

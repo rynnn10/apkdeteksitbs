@@ -1,12 +1,16 @@
-﻿/* Updated: Rabu, 15-07-2026 13:10 WIB | v2.5.0 | Fix: camera button opened a plain gallery picker instead of the camera —
-   file chooser now launches via WebView's own createIntent(), which respects the <input capture> attribute */
+﻿/* Updated: Jumat, 17-07-2026 12:00 WIB | v2.8.0 | Fix: WebChromeClient.FileChooserParams.createIntent() doesn't
+   reliably honor the <input capture> attribute on many devices (long-standing Android WebView bug) — it built a
+   generic ACTION_GET_CONTENT chooser that opened a gallery/file picker instead of the camera. Camera-capturing file
+   inputs now get a hand-built MediaStore.ACTION_IMAGE_CAPTURE intent (via the already-declared FileProvider) instead. */
 package com.tbsdeteksi
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -20,10 +24,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.tbsdeteksi.ui.theme.TBSDeteksiTheme
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingCameraUri: Uri? = null
 
     private val cameraPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -44,9 +51,37 @@ class MainActivity : ComponentActivity() {
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        val cameraUri = pendingCameraUri
+        pendingCameraUri = null
+        val uris = if (cameraUri != null) {
+            if (result.resultCode == RESULT_OK) arrayOf(cameraUri) else null
+        } else {
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        }
         fileUploadCallback?.onReceiveValue(uris ?: arrayOf())
         fileUploadCallback = null
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Updater.installPending(this) // back from the "install unknown apps" setting
+    }
+
+    /** ACTION_IMAGE_CAPTURE straight to the system camera app, writing to a FileProvider Uri —
+     *  bypasses createIntent()'s broken capture handling. */
+    private fun buildCameraIntent(): Intent? {
+        val imagesDir = File(cacheDir, "images").apply { mkdirs() }
+        val photoFile = try {
+            File.createTempFile("foto_tbs_", ".jpg", imagesDir)
+        } catch (e: Exception) {
+            return null
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.provider", photoFile)
+        pendingCameraUri = uri
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +105,8 @@ class MainActivity : ComponentActivity() {
                     .show()
             }
         })
+
+        Updater.check(this)
 
         setContent {
             TBSDeteksiTheme {
@@ -126,14 +163,20 @@ class MainActivity : ComponentActivity() {
                         ): Boolean {
                             fileUploadCallback?.onReceiveValue(null)
                             fileUploadCallback = filePathCallback
-                            val intent = fileChooserParams?.createIntent()
+                            val intent = if (fileChooserParams?.isCaptureEnabled == true) {
+                                buildCameraIntent()
+                            } else {
+                                fileChooserParams?.createIntent()
+                            }
                             if (intent == null) {
+                                pendingCameraUri = null
                                 fileUploadCallback = null
                                 return false
                             }
                             try {
                                 fileChooserLauncher.launch(intent)
                             } catch (e: Exception) {
+                                pendingCameraUri = null
                                 fileUploadCallback = null
                                 return false
                             }

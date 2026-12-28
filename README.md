@@ -427,8 +427,14 @@ model.export(format="tflite", imgsz=640, nms=True)
 1. Buka [Google Colab](https://colab.research.google.com/), buat notebook baru
 2. Upload `yolov8_tbs.pt` ke Colab — jalankan cell ini dulu, lalu pilih file dari `backend/model_output/yolov8_tbs.pt` di laptop Anda:
    ```python
+   import os
    from google.colab import files
    uploaded = files.upload()
+   for name in uploaded:
+       # Colab kasih nama "yolov8_tbs (1).pt" dst kalau nama itu sudah ada di sesi ini
+       # (tidak menimpa otomatis) — paksa balik ke nama asli biar upload ulang = ganti.
+       if name != "yolov8_tbs.pt":
+           os.replace(name, "yolov8_tbs.pt")
    ```
 3. Jalankan cell export + convert (boleh 1 cell sekaligus, atau dipecah — yang penting urutannya jangan diacak):
    ```python
@@ -512,6 +518,32 @@ python convert_yolo_to_classification.py --input raw_data --output dataset --cro
 | 250 img (synthetic) | 15 min | ~100% (synthetic) |
 | 500-1000 img | 15-20 min | 80-90% |
 | 1000+ img | 20-30 min | 90-95% |
+
+---
+
+## ☁️ Server di Cloud (Hugging Face Spaces) — Internet Tanpa Laptop Jadi Server
+
+**Apa ini?** Mode Server biasa butuh laptop nyala + HP satu WiFi sama laptop. Kalau backend di-host di cloud (gratis), HP tinggal pakai internet biasa (WiFi/4G), gak perlu laptop nyala sama sekali. Cara kerja app **tidak berubah** — kolom "Atur IP Server" yang sudah ada sekarang menerima URL cloud, bukan cuma IP LAN.
+
+⚠️ **Batasan**: tier gratis Hugging Face Spaces itu CPU-only (lebih lambat dari laptop dengan model kecil ini, biasanya masih di bawah beberapa detik per foto) dan penyimpanan `uploads/`+`deteksi_tbs.db` bisa ke-reset kalau Space di-restart/sleep karena idle. Riwayat/foto lama bisa hilang — bukan pengganti backup, cuma alternatif akses.
+
+**Langkah:**
+1. Daftar akun gratis di [huggingface.co](https://huggingface.co)
+2. Buat Space baru → pilih **Docker** sebagai SDK, visibility Public/Private terserah
+3. Upload isi folder `backend/` (termasuk `Dockerfile` yang sudah disediakan) ke repo Space itu — bisa lewat web UI (drag & drop) atau `git push` kalau familiar Git:
+   ```powershell
+   cd backend
+   git init
+   git remote add space https://huggingface.co/spaces/USERNAME/NAMA-SPACE
+   git add .
+   git commit -m "deploy backend"
+   git push space main
+   ```
+4. Space otomatis build Docker image-nya (~beberapa menit), lalu jalan di `https://USERNAME-NAMA-SPACE.hf.space`
+5. Di app (HP), buka **Deteksi Baru → Atur IP Server**, isi dengan URL itu (`https://USERNAME-NAMA-SPACE.hf.space`), Simpan
+6. Pilih mode **Server** — sekarang jalan lewat internet, bukan WiFi lokal
+
+Model (`yolov8_tbs.pt`) ikut ter-upload bareng `backend/` — pastikan file itu ada di `backend/model_output/` sebelum push.
 
 ---
 

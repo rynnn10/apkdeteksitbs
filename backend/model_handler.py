@@ -164,6 +164,10 @@ class TBSDetector:
                 self.mode = "yolo"
                 self.yolo_labels = self.labels
                 print(f"YOLOv8 loaded: {YOLO_PATH}")
+                try:
+                    self.classifier = TBSClassifier()  # used when YOLO finds nothing
+                except Exception as e:
+                    print(f"Classifier fallback unavailable: {e}")
                 return
             except Exception as e:
                 print(f"YOLO load failed: {e}")

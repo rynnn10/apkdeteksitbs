@@ -1,4 +1,4 @@
-// Updated: Rabu, 15-07-2026 22:20 WIB | v2.6.1 — fix on-device YOLO always showing 1 box (IOHandler dropped model.json's signature field)
+// Updated: Senin, 20-07-2026 11:30 WIB | v2.9.10 — add experimental ONNX Runtime Web tier (fp32 WASM, tried before the existing TF.js tier) for closer-to-server precision; falls back to the existing chain untouched if unavailable/unverified on a given device
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.android)
@@ -13,8 +13,8 @@ android {
     applicationId = "com.tbsdeteksi.kelapa.sawit"
     minSdk = 24
     targetSdk = 36
-    versionCode = 25
-    versionName = "2.6.1"
+    versionCode = 49
+    versionName = "2.10.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "BUILD_TIMESTAMP", "\"${System.currentTimeMillis()}\"")

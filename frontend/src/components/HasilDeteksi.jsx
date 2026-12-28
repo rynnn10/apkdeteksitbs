@@ -1,5 +1,6 @@
-/* Updated: 2026-07-15 14:10 WIB | v2.2.4 | Stronger unknown-image UI + bbox normalization support */
+/* Updated: Sabtu, 18-07-2026 09:30 WIB | v2.9.1 | Replace emoji icons with lucide-react */
 import React from "react";
+import { XCircle, Hourglass, CheckCircle2, AlertTriangle, Ban, SearchX, ArrowLeft } from "lucide-react";
 
 const WARNA_KELAS = {
   mentah: "#DC2626",
@@ -7,6 +8,14 @@ const WARNA_KELAS = {
   matang: "#16A34A",
   terlalu_matang: "#EA580C",
   busuk: "#6B21A8",
+};
+
+const ICON_KELAS = {
+  mentah: XCircle,
+  kurang_matang: Hourglass,
+  matang: CheckCircle2,
+  terlalu_matang: AlertTriangle,
+  busuk: Ban,
 };
 
 /**
@@ -30,7 +39,7 @@ function DetectionCard({ det, index }) {
   const rekomendasi = det.rekomendasi || "";
   const warna = det.warna || WARNA_KELAS[kelas_pred] || "#6b7280";
   const bg_warna = det.bg_warna || warna + "22";
-  const icon = det.icon || "";
+  const Icon = ICON_KELAS[kelas_pred] || AlertTriangle;
 
   // Sort scores, normalize if needed
   const sortedScores = Object.entries(all_scores)
@@ -49,7 +58,9 @@ function DetectionCard({ det, index }) {
   return (
     <div className="card" style={{ overflow: "hidden", marginBottom: 12 }}>
       <div className="result-header" style={{ backgroundColor: bg_warna }}>
-        <div className="result-icon">{icon}</div>
+        <div className="result-icon">
+          <Icon size={36} color={warna} />
+        </div>
         <div>
           <div
             className="result-label"
@@ -198,7 +209,7 @@ export default function HasilDeteksi({ hasil, gambarPreview, onBack }) {
           </>
         ) : (
           <div style={{ textAlign: "center", padding: 20 }}>
-            <div style={{ fontSize: "2rem", marginBottom: 8 }}>🔍</div>
+            <SearchX size={40} color="#DC2626" style={{ marginBottom: 8 }} />
             <div
               style={{
                 color: "#DC2626",
@@ -228,7 +239,7 @@ export default function HasilDeteksi({ hasil, gambarPreview, onBack }) {
 
       <div style={{ display: "flex", gap: 10 }}>
         <button className="btn btn-back" onClick={onBack} style={{ flex: 1 }}>
-          ← Deteksi Baru
+          <ArrowLeft size={16} /> Deteksi Baru
         </button>
         <button
           className="btn btn-primary"

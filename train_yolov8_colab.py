@@ -3,10 +3,26 @@ YOLOv8 Training for TBS Object Detection — Google Colab
 ========================================================
 Copy each CELL block into a Colab cell and run sequentially.
 
-Output: best.pt (weights) + best.tflite (for Android)
+Output: hasil_tbs.zip (yolov8_tbs.pt, ONNX, TF.js, labels.txt)
 Place best.pt in backend/model_output/yolov8_tbs.pt
 
-Updated: 2026-07-14 15:30 UTC | v2.0.0
+Updated: Kamis, 16-07-2026 18:00 WIB | Fixed CELL 3's train_dir/val_dir: a naive
+os.path.join of data.yaml's relative paths silently pointed val_dir at an empty
+folder (Roboflow's "../valid/images" convention needs Ultralytics' own fallback
+logic to resolve correctly) -- now uses check_det_dataset() instead, the same
+function Ultralytics calls internally. CELL 3.5 also now fails loudly instead
+of reporting "0% leakage" when it finds 0 validation images.
+CELL 3 now also adds negative/background
+images (auto-downloaded from Roboflow + optional own-photo upload) and loops
+over EXTRA_DATASETS to merge in more labeled TBS data with automatic
+class-name remapping -- add a (workspace, project) pair to that list any time
+you find another useful dataset, no other code changes needed. Each merge is
+wrapped in try/except so one bad/renamed project doesn't crash the whole
+cell. get_latest_version() picks each Roboflow project's newest version
+automatically instead of guessing a hardcoded version number. CELL 4 always
+trains from scratch and saves to Google Drive (resumable).
+Note: this file isn't shipped in the app — it doesn't carry the app's own
+version number (see backend/main.py APP_VERSION for that).
 """
 
 # ============================================================
@@ -29,9 +45,14 @@ project = rf.workspace("achmad-fahri-x6r0k").project("oil-palm-fruit-ripeness-7r
 dataset = project.version(1).download("yolov8")
 
 # ============================================================
-# CELL 3: Inspect dataset structure
+# CELL 3: Inspect dataset structure + add negative/background images
+# (Optional part below fixes false-positive boxes on background — grass,
+# dirt, leaves — by teaching the model what is NOT a TBS. A negative example
+# = an image with NO label file (or an empty one); Ultralytics treats that
+# as "zero objects here". Skip straight to CELL 4 if you don't need this.)
 # ============================================================
 import os, yaml
+from ultralytics.data.utils import check_det_dataset
 
 data_yaml = os.path.join(dataset.location, "data.yaml")
 data_dir = os.path.dirname(data_yaml)
@@ -39,99 +60,281 @@ data_dir = os.path.dirname(data_yaml)
 with open(data_yaml) as f:
     cfg = yaml.safe_load(f)
 
-# Resolve relative paths from data.yaml directory
-train_dir = os.path.normpath(os.path.join(data_dir, cfg["train"]))
-val_dir = os.path.normpath(os.path.join(data_dir, cfg["val"]))
+# ponytail: don't hand-roll path resolution -- Roboflow's data.yaml uses "../train/images"
+# style relative paths, and Ultralytics has a fallback (retry without "../" if that doesn't
+# exist) that a naive os.path.join+normpath doesn't replicate. check_det_dataset() is the
+# exact function Ultralytics itself calls before train()/val(), so these paths are
+# guaranteed to match what actually gets scanned -- a naive join here silently pointed
+# val_dir at an empty folder before (CELL 3.5 read 0 validation images and wrongly
+# reported "no leakage" as a result).
+resolved = check_det_dataset(data_yaml)
+train_dir = resolved["train"]
+val_dir = resolved["val"]
 
 print("Classes:", cfg["names"])
 print("Train path:", train_dir)
 print("Val path:", val_dir)
 
-# ============================================================
-# CELL 4: Train YOLOv8
-# epochs=50 is good for 4k images. Reduce to 20 for quick test.
-# ============================================================
-# ⚠ After restarting runtime (for GPU), ALL pip packages are wiped.
-# Run Cell 1 again before this cell if you see "No module named ultralytics".
-try:
-    from ultralytics import YOLO
-except ModuleNotFoundError:
-    !pip install ultralytics roboflow tensorflowjs -q
-    from ultralytics import YOLO
+# --- Negative/background images (optional) ---
+import glob, shutil
 
-import torch
-device = "0" if torch.cuda.is_available() else "cpu"
-print(f"Using device={device} (CUDA available: {torch.cuda.is_available()})")
-if device == "cpu":
-    print("⚠ No GPU detected. Training will be slow (~2-4 hrs).")
-    print("  Fix: Runtime → Change runtime type → T4 GPU → Restart → re-run from Cell 1")
+extra_images_dir = os.path.join(train_dir, "images")
+extra_labels_dir = os.path.join(train_dir, "labels")
+os.makedirs(extra_images_dir, exist_ok=True)
+os.makedirs(extra_labels_dir, exist_ok=True)
 
-model = YOLO("yolov8n.pt")  # nano — fastest, smallest, good for mobile
 
-model.train(
-    data=data_yaml,
-    epochs=25,
-    imgsz=640,
-    batch=16,
-    patience=10,
-    device=device,
-    project="runs/train",
-    name="tbs_yolov8",
-    exist_ok=True,
-    verbose=True,
+def get_latest_version(project):
+    """Auto-pick a project's newest version instead of guessing a version
+    number -- version(1) isn't a safe default, "1" doesn't always exist."""
+    versions = project.versions()
+    if not versions:
+        raise RuntimeError(f"No versions found for project '{project.name}' — check its Universe page.")
+    return max(versions, key=lambda v: v.version)
+
+
+def add_negatives(image_paths, prefix):
+    """Copy each image in as a negative example (empty label file)."""
+    for src in image_paths:
+        fname = f"{prefix}_{os.path.basename(src)}"
+        shutil.copy(src, os.path.join(extra_images_dir, fname))
+        label_path = os.path.join(extra_labels_dir, os.path.splitext(fname)[0] + ".txt")
+        open(label_path, "w").close()  # empty file = "no objects" for Ultralytics
+    print(f"Added {len(image_paths)} negative images (prefix '{prefix}')")
+
+
+import re
+
+
+def normalize_class_name(name):
+    """"TBS Mentah" / "Buah Mentah" / "mentah" -> "mentah", so class names from a
+    different dataset can be matched against our own even if the exact wording
+    differs slightly."""
+    name = re.sub(r"[_\-\s]+", " ", name.lower()).strip()
+    name = re.sub(r"^(tbs|buah) ", "", name)
+    return CLASS_ALIASES.get(name, name)
+
+
+CLASS_ALIASES = {
+    "unripe": "mentah", "underripe": "kurang masak", "under ripe": "kurang masak",
+    "ripe": "masak", "overripe": "terlalu masak", "over ripe": "terlalu masak",
+    "empty bunch": "janjang kosong", "matang": "masak",
+    "kurang matang": "kurang masak", "terlalu matang": "terlalu masak",
+    "busuk": "abnormal", "rotten": "abnormal",
+}
+
+
+def build_class_index_map(source_names, target_names):
+    """Map another dataset's class indices -> our own (cfg['names']) by matching
+    normalized names. Classes with no match (e.g. an extra "bunga" class we
+    don't have) map to None -- merge_positive_dataset() drops those boxes
+    rather than guessing wrong."""
+    target_by_norm = {normalize_class_name(n): i for i, n in enumerate(target_names)}
+    return {
+        src_idx: target_by_norm.get(normalize_class_name(src_name))
+        for src_idx, src_name in enumerate(source_names)
+    }
+
+
+def merge_positive_dataset(dataset_location, class_map, prefix):
+    """Copy images from another YOLO-format dataset into train_dir, remapping
+    each label line's class index via class_map. Boxes for unmapped classes
+    are dropped; if that leaves an image with zero boxes, the image is
+    skipped entirely (not added as a negative -- it likely still has objects
+    we just don't have a mapping for, so we don't know what it actually is)."""
+    added, skipped = 0, 0
+    for img_dir in glob.glob(os.path.join(dataset_location, "*", "images")):
+        lbl_dir = img_dir.replace("images", "labels")
+        for img_path in glob.glob(os.path.join(img_dir, "*.*")):
+            base = os.path.splitext(os.path.basename(img_path))[0]
+            lbl_path = os.path.join(lbl_dir, base + ".txt")
+            if not os.path.exists(lbl_path):
+                continue
+            new_lines = []
+            with open(lbl_path) as f:
+                for line in f:
+                    parts = line.split()
+                    if not parts:
+                        continue
+                    tgt_idx = class_map.get(int(parts[0]))
+                    if tgt_idx is None:
+                        continue
+                    new_lines.append(" ".join([str(tgt_idx)] + parts[1:]))
+            if not new_lines:
+                skipped += 1
+                continue
+            fname = f"{prefix}_{os.path.basename(img_path)}"
+            shutil.copy(img_path, os.path.join(extra_images_dir, fname))
+            with open(os.path.join(extra_labels_dir, f"{prefix}_{base}.txt"), "w") as f:
+                f.write("\n".join(new_lines) + "\n")
+            added += 1
+    print(f"Merged {added} images from '{prefix}' ({skipped} skipped, no recognized classes)")
+
+
+# 1) Auto-download a public background-image dataset from Roboflow.
+# Reuses the same `rf` login from CELL 2 — run CELL 2 first.
+# Source: https://universe.roboflow.com/ravindtumber1-gmail-com/background-images
+bg_project = rf.workspace("ravindtumber1-gmail-com").project("background-images")
+bg_dataset = get_latest_version(bg_project).download("yolov8")
+
+bg_images = (
+    glob.glob(os.path.join(bg_dataset.location, "**", "*.jpg"), recursive=True)
+    + glob.glob(os.path.join(bg_dataset.location, "**", "*.png"), recursive=True)
 )
+add_negatives(bg_images, prefix="bg")
+
+# 2) Upload your OWN background photos (recommended, do this too).
+# Generic internet photos help, but real photos of what's actually behind
+# your TBS when you take a picture (your ground, your grass, your lighting)
+# fix false positives much more effectively. A file-picker dialog will pop
+# up — click Cancel there if you don't have any photos ready yet, the rest
+# of this cell still runs fine with 0 uploaded.
+from google.colab import files
+
+print("Upload your own background/negative photos (no TBS in them), or Cancel to skip:")
+uploaded_negatives = files.upload()
+add_negatives(list(uploaded_negatives.keys()), prefix="own")
+
+# 3) Auto-download and merge more labeled TBS datasets (more real examples,
+# not just negatives). Class names differ slightly between datasets ("masak"
+# vs "TBS masak"), so build_class_index_map() matches them by normalized name
+# and remaps every label file's class index to match OUR class list (cfg["names"]
+# from CELL 2) before copying in -- this keeps labels.txt and the frontend's
+# YOLO_LABELS untouched. Add more (workspace, project) pairs here any time you
+# find another useful dataset -- no other code changes needed.
+EXTRA_DATASETS = [
+    # 8.3k images, classes close to ours already. Confirmed working 2026-07-16:
+    # merged 14,099 images.
+    ("tugas-akhir-pybma", "palm-ripeness-detection"),
+    # Indonesian-named project. Confirmed working 2026-07-16: merged 9,976 images.
+    ("tbs-hwiqz", "kelapa-sawit"),
+    # English class names (incl. Empty Bunch / Abnormal), mapped by CLASS_ALIASES.
+    ("fine-tuning", "palm-oil-fruit-detection-v2"),
+    # ("hkl", "palm-fruit-fyp1"),  # tried 2026-07-16: owner never published a
+    # downloadable version on Roboflow ("No versions found") -- skip.
+]
+
+for workspace, project_slug in EXTRA_DATASETS:
+    print(f"\n--- Merging {workspace}/{project_slug} ---")
+    try:
+        extra_project = rf.workspace(workspace).project(project_slug)
+        extra_dataset = get_latest_version(extra_project).download("yolov8")
+    except Exception as e:
+        print(f"⚠ Skipped {workspace}/{project_slug}: {e}")
+        continue
+
+    with open(os.path.join(extra_dataset.location, "data.yaml")) as f:
+        extra_cfg = yaml.safe_load(f)
+    print("This dataset's classes:", extra_cfg["names"])
+
+    extra_class_map = build_class_index_map(extra_cfg["names"], cfg["names"])
+    unmapped = [n for i, n in enumerate(extra_cfg["names"]) if extra_class_map[i] is None]
+    if unmapped:
+        print(f"⚠ No match for these classes, their boxes will be dropped: {unmapped}")
+
+    merge_positive_dataset(extra_dataset.location, extra_class_map, prefix=project_slug)
+
+# ============================================================
+# CELL 3.5 (recommended, run this before CELL 4): Check train/val data leakage
+# A near-perfect mAP (0.99+) right after merging in outside datasets is a red
+# flag, not a win -- it usually means some of the "new" training images are
+# actually near-duplicates of images already sitting in the validation set
+# (common when multiple academic datasets in the same niche draw from
+# overlapping source photos). If the model trained on what it's later
+# "tested" on, the score is meaningless -- it memorized the answers.
+# This compares every val image against every train image using a perceptual
+# hash (catches re-compressed/re-cropped duplicates, not just identical
+# files) and reports the overlap. Safe to run anytime train_dir/val_dir still
+# exist in this session (no GPU needed, a few minutes for ~30k images).
+# ============================================================
+!pip install imagehash -q
+import imagehash
+import numpy as np
+from PIL import Image
+
+def hash_images(folder):
+    paths, bits = [], []
+    for path in glob.glob(os.path.join(folder, "**", "*.*"), recursive=True):
+        try:
+            bits.append(imagehash.phash(Image.open(path)).hash.flatten())
+            paths.append(path)
+        except Exception:
+            pass  # label .txt / broken file
+    return paths, np.array(bits, dtype=bool)
+
+def find_leaks(train_bits, val_bits, max_diff=4):
+    """Indices of train images within max_diff bits of ANY val image."""
+    leaked = np.zeros(len(train_bits), dtype=bool)
+    for v in val_bits:
+        leaked |= (train_bits != v).sum(axis=1) <= max_diff
+    return np.flatnonzero(leaked)
+
+print(f"Hashing validation images from {val_dir} ...")
+_, val_bits = hash_images(val_dir)
+if not len(val_bits):
+    raise RuntimeError(f"Found 0 images in val_dir ({val_dir}) -- nothing was checked.")
+print("Hashing training images (this is the slow part)...")
+train_paths, train_bits = hash_images(train_dir)
+
+leaked = find_leaks(train_bits, val_bits)
+print(f"Val images: {len(val_bits)} | Train images: {len(train_paths)}")
+for i in leaked:
+    img = train_paths[i]
+    head, tail = img.rsplit(os.sep + "images" + os.sep, 1)
+    label = os.path.join(head, "labels", os.path.splitext(tail)[0] + ".txt")
+    for p in (img, label):
+        if os.path.exists(p):
+            os.remove(p)
+print(f"Removed {len(leaked)} leaking images from training data.")
+
+# ============================================================
+# CELL 4: Train YOLOv8 from scratch
+# Always starts from yolov8n.pt: the old yolov8_tbs.pt was trained on leaked
+# data, so fine-tuning from it would carry the memorised answers over.
+# Progress is saved to Google Drive; if Colab disconnects, run cells 1-4 again
+# and it resumes. For a brand-new run, delete the Drive folder first.
+# ============================================================
+import os
+import torch
+from google.colab import drive
+from ultralytics import YOLO
+
+assert torch.cuda.is_available(), "No GPU: Runtime > Change runtime type > T4 GPU, then re-run from CELL 1"
+drive.mount("/content/drive")
+RUN = "/content/drive/MyDrive/tbs_train/bersih"
+last = f"{RUN}/weights/last.pt"
+
+if os.path.exists(last):
+    YOLO(last).train(resume=True)
+else:
+    YOLO("yolov8n.pt").train(
+        data=data_yaml, epochs=60, patience=10, imgsz=640, batch=16, device=0,
+        project="/content/drive/MyDrive/tbs_train", name="bersih", exist_ok=True,
+    )
 
 # ============================================================
 # CELL 5: Evaluate
 # ============================================================
-metrics = model.val()
+model = YOLO(f"{RUN}/weights/best.pt")
+metrics = model.val(data=data_yaml)
 print(f"mAP50: {metrics.box.map50:.3f}")
 print(f"mAP50-95: {metrics.box.map:.3f}")
+print(metrics.box.maps)  # per class
 
 # ============================================================
-# CELL 6: Export to TFLite/LiteRT (for Android)
-# YOLOv8 >=8.4.83 uses 'litert' format (replaces 'tflite')
-# Output: best_saved_model/best.tflite + best_saved_model/metadata.yaml
+# CELL 6: Export for the app (server .pt, TF.js, ONNX) and download one zip
 # ============================================================
-model.export(format="litert", imgsz=640)
-print("TFLite exported via LiteRT!")
-
-# ============================================================
-# CELL 7: Save labels.txt for inference
-# ============================================================
-with open("labels.txt", "w") as f:
-    for name in cfg["names"]:
-        f.write(name + "\n")
-print("labels.txt created:", cfg["names"])
-
-# ============================================================
-# CELL 8: Download trained model to local machine
-# ============================================================
+import shutil
 from google.colab import files
 
-# The .pt weights go to backend/model_output/yolov8_tbs.pt
-# ponytail: YOLO adds extra "runs/detect/" prefix automatically.
-# Actual paths vary; find them dynamically.
-import glob
-pt_files = glob.glob("runs/**/best.pt", recursive=True)
-tflite_files = glob.glob("runs/**/best.tflite", recursive=True)
-
-if pt_files:
-    files.download(pt_files[0])
-else:
-    print("best.pt not found, checking common paths...")
-    files.download("runs/detect/runs/train/tbs_yolov8/weights/best.pt")
-
-if tflite_files:
-    files.download(tflite_files[0])
-else:
-    try:
-        files.download("runs/detect/runs/train/tbs_yolov8/weights/best_saved_model/best.tflite")
-    except:
-        try:
-            files.download("runs/detect/runs/train/tbs_yolov8/weights/best.tflite")
-        except:
-            print("TFLite file not found, skipping.")
-
-files.download("labels.txt")
-print("Done! Place best.pt in backend/model_output/yolov8_tbs.pt")
+os.makedirs("/content/hasil", exist_ok=True)
+shutil.copy(f"{RUN}/weights/best.pt", "/content/hasil/yolov8_tbs.pt")
+os.chdir("/content/hasil")
+YOLO("yolov8_tbs.pt").export(format="saved_model", imgsz=640, nms=True)
+!tensorflowjs_converter --input_format=tf_saved_model --output_format=tfjs_graph_model yolov8_tbs_saved_model model_tfjs_yolo
+YOLO("yolov8_tbs.pt").export(format="onnx", imgsz=640, nms=True)
+with open("labels.txt", "w") as f:
+    f.write("".join(n + "\n" for n in cfg["names"]))
+!zip -r /content/hasil_tbs.zip yolov8_tbs.pt yolov8_tbs.onnx model_tfjs_yolo labels.txt
+os.chdir("/content")
+files.download("/content/hasil_tbs.zip")

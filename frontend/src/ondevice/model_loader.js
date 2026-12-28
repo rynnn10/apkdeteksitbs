@@ -1,6 +1,29 @@
-/* Updated: Rabu, 15-07-2026 22:20 WIB | v2.6.1 | Fix: fileSystemIOHandler dropped model.json's `signature` field, which graph models (YOLO) need to know their input/output tensor names — silently broke predict(), fell back to classifier (always 1 box) */
+/* Updated: Kamis, 16-07-2026 12:00 WIB | v2.6.8 | Higher-quality canvas resize (imageSmoothingQuality=high) so on-device preprocessing is closer to Ultralytics' own resize, for better box precision */
 import * as tf from "@tensorflow/tfjs";
-import { letterboxParams, mapBoxToOriginal } from "./yolo_geometry";
+import * as ort from "onnxruntime-web/wasm";
+import { letterboxParams, mapBoxToOriginal, nonMaxSuppress } from "./yolo_geometry";
+
+// ponytail: ONNX Runtime Web is an experimental highest-priority tier (see
+// predictWithONNX() below) — tried first, but ANY failure (model absent, WASM
+// won't init on this WebView, whatever) falls straight through to the
+// TF.js/classifier/dummy chain that already worked before this was added.
+// wasmPaths points at frontend/public/ort/ (plain static files copied from
+// node_modules/onnxruntime-web/dist, same pattern as model_tfjs_yolo/ — not
+// an npm-bundled import, so no Vite asset-hashing uncertainty). numThreads=1
+// because threaded WASM needs SharedArrayBuffer + cross-origin-isolation
+// headers, which aren't obtainable under a file:// WebView origin at all.
+ort.env.wasm.wasmPaths = "./ort/";
+ort.env.wasm.numThreads = 1;
+ort.env.wasm.proxy = false;
+
+// TF.js's WebGL backend defaults to fp16 textures on mobile-class GPUs (for
+// speed/memory), while the backend's PyTorch inference runs full fp32 — for a
+// marginal/borderline detection this precision loss can push a box's confidence
+// just under the model's own baked-in NMS threshold (conf=0.25, baked at TF.js
+// export time, see AGENTS.md) before it ever reaches our JS code, which no
+// runtime threshold tweak on our side can recover. Forcing fp32 textures trades
+// a bit of speed/memory for matching the server's numerical precision more closely.
+tf.env().set("WEBGL_FORCE_F16_TEXTURES", false);
 
 const IMG_SIZE = 224;
 const MODEL_DIR = "./model_tfjs";
@@ -15,11 +38,30 @@ const CLASS_LABELS = [
   "busuk",
 ];
 
+// --- ONNX YOLO detector (experimental, tried before the TF.js one) ------
+const ONNX_MODEL_PATH = "./model_onnx_yolo/best.onnx";
+
 // --- YOLO detector (multi-box, matches server mode) ---------------------
 const YOLO_MODEL_DIR = "./model_tfjs_yolo";
 const YOLO_IMG_SIZE = 640;
-// ponytail: mirrors backend/model_handler.py's YOLO_CONF_THRESHOLD (0.25)
+// Matches backend/model_handler.py's YOLO_CONF_THRESHOLD (0.25) exactly — these
+// had drifted apart (0.4, then 0.3) across earlier tuning passes, which is one
+// concrete reason on-device boxes looked less precise/complete than server:
+// it was rejecting boxes the server would have kept.
+//
+// YOLO_NMS_IOU is NOT the same knob as the backend's NMS: the backend's
+// Ultralytics call runs per-class NMS (dedupes two boxes only if they predict
+// the SAME class), while this is a separate cross-class pass whose whole job
+// is catching one fruit that got labeled as two different classes at once
+// (see nonMaxSuppress() in yolo_geometry.js). v2.9.6 wrongly set this to
+// match the backend's per-class default (0.7) — that made this pass LESS
+// aggressive and let more duplicate boxes on the same TBS through, which is
+// the opposite of what it's for. Back to a stricter 0.5, plus
+// YOLO_NMS_CONTAIN below to also catch same-object boxes of very different
+// sizes that plain IoU misses.
 const YOLO_CONF_THRESHOLD = 0.25;
+const YOLO_NMS_IOU = 0.5;
+const YOLO_NMS_CONTAIN = 0.7;
 // Must match the class order in backend/model_output/labels.txt at export time —
 // the exported graph has no label metadata, so this order is load-bearing.
 // If yolov8_tbs.pt is retrained with different classes, update both files together.
@@ -192,6 +234,12 @@ function letterboxCanvas(imageElement, target = YOLO_IMG_SIZE) {
   canvas.width = target;
   canvas.height = target;
   const ctx = canvas.getContext("2d");
+  // ponytail: phone photos are often 3000px+ wide, downscaled to 640 in one draw —
+  // default canvas scaling is a cheap single-tap filter and blurs/aliases hard at that
+  // ratio. "high" asks the browser for a properly filtered resize, closer to what
+  // Ultralytics' own resize (cv2, box-filtered) produces server-side.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.fillStyle = "rgb(114,114,114)";
   ctx.fillRect(0, 0, target, target);
   ctx.drawImage(imageElement, padX, padY, drawW, drawH);
@@ -199,29 +247,11 @@ function letterboxCanvas(imageElement, target = YOLO_IMG_SIZE) {
   return { canvas, scale, padX, padY, srcW, srcH };
 }
 
-/**
- * Predict using the bundled YOLO TF.js detector — exported from the same
- * yolov8_tbs.pt the server runs, via `model.export(format="saved_model", nms=True)`
- * + tensorflowjs_converter. NMS is baked into the graph (nms=True), so the raw
- * output is already-filtered [N, 6] rows of [x1,y1,x2,y2,conf,cls] in
- * YOLO_IMG_SIZE-letterboxed pixel space — no client-side NMS needed.
- */
-async function predictWithYOLO(imageElement) {
-  const model = await getYoloModel();
-  const { canvas, scale, padX, padY, srcW, srcH } = letterboxCanvas(imageElement);
-
-  const outputTensor = tf.tidy(() => {
-    const input = tf.browser.fromPixels(canvas).toFloat().div(255).expandDims(0);
-    const out = model.predict(input);
-    return Array.isArray(out) ? out[0] : out;
-  });
-  let rows = await outputTensor.array();
-  outputTensor.dispose();
-  // Output may come back as [1,N,6] (batched) or [N,6] — normalize to [N,6].
-  if (rows.length === 1 && Array.isArray(rows[0]) && Array.isArray(rows[0][0])) {
-    rows = rows[0];
-  }
-
+// Shared by both the TF.js and ONNX YOLO tiers: both models are exported from
+// the same yolov8_tbs.pt with NMS baked in, so both hand back the same raw
+// [N,6] rows of [x1,y1,x2,y2,conf,cls] in YOLO_IMG_SIZE-letterboxed pixel
+// space — only how those rows are obtained differs.
+function rowsToDetections(rows, geom) {
   const detections = [];
   for (const row of rows) {
     const [x1, y1, x2, y2, conf, clsIdx] = row;
@@ -230,7 +260,7 @@ async function predictWithYOLO(imageElement) {
     if (!label) continue;
     const kelas_pred = ROBOFLOW_TO_INTERNAL[label] || "mentah";
 
-    const bbox = mapBoxToOriginal(x1, y1, x2, y2, { scale, padX, padY, srcW, srcH });
+    const bbox = mapBoxToOriginal(x1, y1, x2, y2, geom);
     if (bbox.x2 <= bbox.x1 || bbox.y2 <= bbox.y1) continue;
 
     detections.push({
@@ -245,7 +275,98 @@ async function predictWithYOLO(imageElement) {
       icon: ICON_MAP[kelas_pred],
     });
   }
-  return detections;
+  return nonMaxSuppress(detections, YOLO_NMS_IOU, YOLO_NMS_CONTAIN);
+}
+
+/**
+ * Predict using the bundled YOLO TF.js detector — exported from the same
+ * yolov8_tbs.pt the server runs, via `model.export(format="saved_model", nms=True)`
+ * + tensorflowjs_converter. NMS is baked into the graph (nms=True), so the raw
+ * output is already-filtered [N, 6] rows of [x1,y1,x2,y2,conf,cls] in
+ * YOLO_IMG_SIZE-letterboxed pixel space — no client-side NMS needed.
+ */
+async function predictWithYOLO(imageElement) {
+  const model = await getYoloModel();
+  const { canvas, scale, padX, padY, srcW, srcH } = letterboxCanvas(imageElement);
+
+  // The graph has NonMaxSuppression baked in (nms=True at export time), which is an
+  // async op in TF.js — model.predict() is sync-only and throws for it. executeAsync()
+  // is the API GraphModel provides specifically for graphs with dynamic/async ops.
+  const input = tf.tidy(() => tf.browser.fromPixels(canvas).toFloat().div(255).expandDims(0));
+  const rawOut = await model.executeAsync(input);
+  input.dispose();
+
+  const outputs = Array.isArray(rawOut) ? rawOut : [rawOut];
+  const outputTensor = outputs[0];
+  let rows = await outputTensor.array();
+  outputs.forEach((t) => t.dispose());
+  // Output may come back as [1,N,6] (batched) or [N,6] — normalize to [N,6].
+  if (rows.length === 1 && Array.isArray(rows[0]) && Array.isArray(rows[0][0])) {
+    rows = rows[0];
+  }
+
+  return rowsToDetections(rows, { scale, padX, padY, srcW, srcH });
+}
+
+let _onnxSessionPromise = null;
+function getOnnxSession() {
+  if (!_onnxSessionPromise) {
+    // fetch() doesn't work under file://, same reason every other loader in this
+    // file uses XHR — InferenceSession.create() also accepts a raw ArrayBuffer,
+    // so we read the model that way instead of handing it a URL.
+    _onnxSessionPromise = readFile(ONNX_MODEL_PATH).then((buf) =>
+      ort.InferenceSession.create(new Uint8Array(buf), { executionProviders: ["wasm"] })
+    );
+  }
+  return _onnxSessionPromise;
+}
+
+// HWC uint8 RGBA (canvas ImageData) -> NCHW float32 RGB, /255 — the tensor layout
+// onnxruntime-web (and the ultralytics ONNX export) expects.
+function canvasToNCHWTensor(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const pixelCount = canvas.width * canvas.height;
+  const chw = new Float32Array(pixelCount * 3);
+  for (let i = 0; i < pixelCount; i++) {
+    chw[i] = data[i * 4] / 255;
+    chw[pixelCount + i] = data[i * 4 + 1] / 255;
+    chw[2 * pixelCount + i] = data[i * 4 + 2] / 255;
+  }
+  return new ort.Tensor("float32", chw, [1, 3, canvas.height, canvas.width]);
+}
+
+/**
+ * EXPERIMENTAL, highest-priority tier: same yolov8_tbs.pt exported to ONNX
+ * instead of TF.js (`model.export(format="onnx", imgsz=640, nms=True)`, see
+ * AGENTS.md), run via onnxruntime-web instead of TF.js. The point is
+ * numerical precision closer to the server's real PyTorch inference — ONNX
+ * Runtime's WASM backend runs full fp32 on CPU, sidestepping the fp16-texture
+ * WebGL precision loss the TF.js tier has (see YOLO_CONF_THRESHOLD comment
+ * above and the v2.9.9 changelog entry). Not verified on-device yet: if WASM
+ * init fails for any reason on a given phone/WebView, predictOnDevice() below
+ * catches it and falls straight through to predictWithYOLO() (TF.js) same as
+ * always — this tier is additive, it changes nothing about the existing chain
+ * when it's unavailable or errors out.
+ */
+async function predictWithONNX(imageElement) {
+  const session = await getOnnxSession();
+  const { canvas, scale, padX, padY, srcW, srcH } = letterboxCanvas(imageElement);
+  const input = canvasToNCHWTensor(canvas);
+
+  const feeds = { [session.inputNames[0]]: input };
+  const results = await session.run(feeds);
+  const outputTensor = results[session.outputNames[0]];
+
+  // ORT tensors come back flat ([N*6]) with .dims telling us N — reshape into rows.
+  const [, n, cols] = outputTensor.dims.length === 3 ? outputTensor.dims : [1, outputTensor.dims[0], outputTensor.dims[1]];
+  const flat = outputTensor.data;
+  const rows = [];
+  for (let i = 0; i < n; i++) {
+    rows.push(Array.from(flat.slice(i * cols, i * cols + cols)));
+  }
+
+  return rowsToDetections(rows, { scale, padX, padY, srcW, srcH });
 }
 
 
@@ -300,35 +421,10 @@ function round4(n) {
 }
 
 /**
- * Predict using dummy fallback - returns single random detection wrapped as array
- */
-function dummyPredictMulti() {
-  const randomIdx = Math.floor(Math.random() * CLASS_LABELS.length);
-  const confidence = (50 + Math.random() * 49).toFixed(1);
-  const allScores = {};
-  CLASS_LABELS.forEach((l, i) => {
-    allScores[l] = i === randomIdx ? confidence / 100 : Math.random() * 0.2;
-  });
-  const kelas_pred = CLASS_LABELS[randomIdx];
-  return [
-    {
-      bbox: { x1: 0.05, y1: 0.05, x2: 0.95, y2: 0.95 },
-      kelas_pred,
-      kelas_en: KELAS_EN_MAP[kelas_pred],
-      confidence: parseFloat(confidence),
-      all_scores: allScores,
-      rekomendasi: REKOMENDASI_MAP[kelas_pred],
-      warna: WARNA_MAP[kelas_pred],
-      bg_warna: BG_WARNA_MAP[kelas_pred],
-      icon: ICON_MAP[kelas_pred],
-    },
-  ];
-}
-
-/**
  * Main on-device prediction function.
- * Priority: YOLO detector (multi-box, matches server) -> single-label classifier
- * -> dummy (only if no model files are present at all).
+ * Priority: ONNX YOLO detector (experimental, higher precision) -> TF.js YOLO
+ * detector (multi-box, matches server) -> single-label classifier.
+ * Never returns a made-up result.
  * Returns { detections: [...], detection_count: N, image_width, image_height }
  */
 export async function predictOnDevice(imageElement) {
@@ -341,9 +437,26 @@ export async function predictOnDevice(imageElement) {
     image_height: imgH,
   });
 
+  let detectorRan = false; // a detector looked at the photo and found nothing
+  if (await headFile(ONNX_MODEL_PATH)) {
+    try {
+      const onnxDetections = await predictWithONNX(imageElement);
+      if (onnxDetections.length > 0) return wrap(onnxDetections);
+      detectorRan = true;
+    } catch (e) {
+      console.warn("ONNX predict failed, trying TF.js YOLO:", e);
+    }
+  }
+
   if (await headFile(`${YOLO_MODEL_DIR}/model.json`)) {
     try {
-      return wrap(await predictWithYOLO(imageElement));
+      const yoloDetections = await predictWithYOLO(imageElement);
+      // Mirrors backend/model_handler.py: YOLO loading fine but finding zero boxes
+      // isn't final, fall through to the classifier tier too instead of giving up —
+      // this was missing here, so a hard/marginal photo where YOLO found nothing
+      // always showed "no detection" even when the classifier (or the server) could.
+      if (yoloDetections.length > 0) return wrap(yoloDetections);
+      detectorRan = true;
     } catch (e) {
       console.warn("YOLO TF.js predict failed, trying classifier:", e);
     }
@@ -352,9 +465,10 @@ export async function predictOnDevice(imageElement) {
   try {
     return wrap(await predictWithTFJS(imageElement));
   } catch (e) {
-    console.warn("Classifier TF.js predict failed, using dummy:", e);
-    // No model files present/loadable — dummy keeps the UI usable instead of a hard error.
-    return wrap(dummyPredictMulti());
+    console.warn("Classifier TF.js predict failed:", e);
+    // Never invent a result: "nothing found" if a detector ran, else a real error.
+    if (detectorRan) return wrap([]);
+    throw new Error("Model AI di HP gagal dimuat");
   }
 }
 
@@ -364,11 +478,12 @@ export async function loadModel() {
 
 export async function isOnDeviceReady() {
   try {
-    const [yolo, classifier] = await Promise.all([
+    const [onnx, yolo, classifier] = await Promise.all([
+      headFile(ONNX_MODEL_PATH),
       headFile(`${YOLO_MODEL_DIR}/model.json`),
       headFile(`${MODEL_DIR}/model.json`),
     ]);
-    return yolo || classifier;
+    return onnx || yolo || classifier;
   } catch {
     return false;
   }

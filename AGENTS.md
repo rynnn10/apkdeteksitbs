@@ -62,7 +62,8 @@ Backend and frontend are independent in dev mode; Vite proxies API calls.
 
 - **Server detection**: `backend/model_output/yolov8_tbs.pt` (YOLOv8) — preferred, returns bounding boxes per TBS
 - **Server classification fallback**: `backend/model_output/model_tbs.tflite` or `model_tbs_final.keras` (single label per image)
-- **On-device (offline) detection**: `frontend/public/model_tfjs_yolo/` — YOLOv8 exported to TF.js graph model (`nms=True`), same weights as `yolov8_tbs.pt`. **Not present by default** — export it on Colab (see "Export YOLO to TF.js" below) and drop the output here. Without it, on-device mode falls back to the single-label classifier below.
+- **On-device (offline) detection, ONNX tier (experimental, tried first)**: `frontend/public/model_onnx_yolo/best.onnx` — YOLOv8 exported to ONNX (`nms=True`), same weights as `yolov8_tbs.pt`, run via `onnxruntime-web`. **Not present by default** — export it on Colab (see "Export YOLO to ONNX" below) and drop the output here. Added because ONNX Runtime's WASM backend runs full fp32 on CPU, avoiding the fp16-texture precision loss TF.js's WebGL backend has on mobile GPUs (see `model_loader.js`'s `YOLO_CONF_THRESHOLD` comment) — theoretically closer to the server's real PyTorch precision. Unverified on real devices as of introduction; if it fails to load or run for any reason, `predictOnDevice()` falls straight through to the TF.js tier below with no user-visible error.
+- **On-device (offline) detection, TF.js tier**: `frontend/public/model_tfjs_yolo/` — YOLOv8 exported to TF.js graph model (`nms=True`), same weights as `yolov8_tbs.pt`. **Not present by default** — export it on Colab (see "Export YOLO to TF.js" below) and drop the output here. Without it (and without the ONNX tier above), on-device mode falls back to the single-label classifier below.
 - **On-device (offline) classification fallback**: `frontend/public/model_tfjs/` — Keras MobileNetV2 exported to TF.js layers model, 1 label per photo.
 - **Labels**: `backend/model_output/labels.txt` (Roboflow class names — mapped to the 5 internal keys via `ROBOFLOW_TO_INTERNAL` in both `backend/model_handler.py` and `frontend/src/ondevice/model_loader.js`; keep both in sync)
 - **Dummy (test UI)**: `cd backend; python generate_dummy_model.py`
@@ -88,6 +89,25 @@ files.download("yolov8_tbs_web.zip")
 ```
 
 Unzip and copy the contents into `frontend/public/model_tfjs_yolo/` (so it contains `model.json` + `.bin` shard(s) directly, no nested folder), then `npm run build` + copy `dist/` to `app/src/main/assets/` as usual. If `yolov8_tbs.pt` is ever retrained with a different class set, update `YOLO_LABELS` in `frontend/src/ondevice/model_loader.js` to match the new `labels.txt` order.
+
+### Export YOLO to ONNX (for the experimental higher-precision on-device tier)
+
+Same source weights, different export target — do this in the same Colab session as the TF.js export above if you want both tiers.
+
+```python
+# Colab cell
+!pip install -q ultralytics
+from ultralytics import YOLO
+model = YOLO("yolov8_tbs.pt")
+model.export(format="onnx", imgsz=640, nms=True)  # -> yolov8_tbs.onnx
+
+from google.colab import files
+files.download("yolov8_tbs.onnx")
+```
+
+Rename the downloaded file to `best.onnx` and copy it into `frontend/public/model_onnx_yolo/best.onnx` (just the one file, no folder structure needed), then build as usual. This tier also needs `frontend/public/ort/ort-wasm-simd-threaded.{wasm,mjs}` present (copied once from `node_modules/onnxruntime-web/dist/` — already committed, no action needed unless `onnxruntime-web` is upgraded, in which case re-copy those two files).
+
+**If this doesn't work on a given phone**: WASM execution requirements vary across WebView versions, and this is the first attempt at this tier — check the JS console (`chrome://inspect`) for a warning starting with `"ONNX predict failed"`. That's expected to be non-fatal (falls back to the TF.js tier automatically), but the warning text tells you why ONNX itself didn't work, which matters if you want to actually debug/fix that tier further.
 
 ## Database
 

@@ -4,6 +4,8 @@ Supports multi-detection (YOLO) — stores detections as JSON in all_scores.
 
 Updated: 2026-07-14 22:30 UTC | v2.1.0
 """
+import ast
+import json
 import sqlite3
 import os
 from datetime import datetime
@@ -45,7 +47,7 @@ def save_detection(kelas: str, confidence: float, rekomendasi: str,
         kelas,
         confidence,
         rekomendasi,
-        str(all_scores),
+        json.dumps(all_scores),
         image_path,
         latitude,
         longitude
@@ -54,6 +56,14 @@ def save_detection(kelas: str, confidence: float, rekomendasi: str,
     last_id = c.lastrowid
     conn.close()
     return last_id
+
+def _load_scores(text):
+    if not text:
+        return {}
+    try:
+        return json.loads(text)
+    except ValueError:
+        return ast.literal_eval(text)  # rows written before v2.10.0 (Python repr)
 
 def get_all_history(limit: int = 50):
     conn = get_connection()
@@ -68,7 +78,7 @@ def get_all_history(limit: int = 50):
             "kelas": r[2],
             "confidence": r[3],
             "rekomendasi": r[4],
-            "all_scores": eval(r[5]) if r[5] else {},
+            "all_scores": _load_scores(r[5]),
             "image_path": r[6],
             "latitude": r[7],
             "longitude": r[8]
@@ -79,30 +89,33 @@ def get_all_history(limit: int = 50):
 def get_stats():
     conn = get_connection()
     c = conn.cursor()
-    
-    # Total per kategori
-    c.execute("SELECT kelas, COUNT(*) FROM history GROUP BY kelas")
-    per_kategori = dict(c.fetchall())
-    
+
+    # ponytail: `kelas` is "|"-joined for multi-TBS rows (e.g. "matang|mentah"),
+    # so grouping on the raw column bucketed each unique combination as its own
+    # fake category instead of counting each real class. Split in Python instead.
+    c.execute("SELECT kelas FROM history")
+    per_kategori = {}
+    for (kelas,) in c.fetchall():
+        for k in kelas.split("|"):
+            per_kategori[k] = per_kategori.get(k, 0) + 1
+
     # Total keseluruhan
     c.execute("SELECT COUNT(*) FROM history")
     total = c.fetchone()[0]
 
     # Data harian (7 hari terakhir)
     c.execute("""
-        SELECT date(timestamp) as tgl, kelas, COUNT(*) 
-        FROM history 
+        SELECT date(timestamp) as tgl, kelas
+        FROM history
         WHERE tgl >= date('now', '-7 days')
-        GROUP BY tgl, kelas
         ORDER BY tgl
     """)
-    daily_data_raw = c.fetchall()
-    
     daily = {}
-    for tgl, kelas, cnt in daily_data_raw:
+    for tgl, kelas in c.fetchall():
         if tgl not in daily:
             daily[tgl] = {}
-        daily[tgl][kelas] = cnt
+        for k in kelas.split("|"):
+            daily[tgl][k] = daily[tgl].get(k, 0) + 1
 
     conn.close()
     return {

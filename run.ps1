@@ -1,4 +1,9 @@
 <#
+Updated: Kamis, 16-07-2026 11:00 WIB | v2.6.7 | Fix: Get-AdbTargetArgs always forced -s/-d even with only
+  1 device connected -- adb error "device 'a' not found" when the sole device used a wireless-debug mDNS
+  id (e.g. "adb-xxxx._adb-tls-connect._tcp"), which "adb -s" doesn't reliably accept as-is. Now checks
+  live "adb devices" count first and skips -s/-d entirely when there's only one device -- unnecessary in
+  that case, and avoids depending on adb's handling of that id format altogether.
 .SYNOPSIS
   Build, Install & Run TBS Deteksi - Native Android (Gradle)
 .DESCRIPTION
@@ -252,8 +257,9 @@ function Uninstall-OldApp {
 
     Confirm-Step -Message "Hapus aplikasi lama dari HP?" -Action "UNINSTALL"
 
-    & adb uninstall "$PackageName" 2>&1 | Out-Null
-    & adb uninstall "$DEBUG_APP_ID" 2>&1 | Out-Null
+    $adbTarget = Get-AdbTargetArgs -TargetDeviceId $TargetDeviceId
+    & adb @adbTarget uninstall "$PackageName" 2>&1 | Out-Null
+    & adb @adbTarget uninstall "$DEBUG_APP_ID" 2>&1 | Out-Null
     Write-Host "   Selesai." -ForegroundColor Green
 }
 
@@ -329,6 +335,32 @@ function Build-APK {
 }
 
 # ============================================================
+# FUNGSI: Ubah TargetDeviceId jadi flag ADB yang bener -- HANYA kalau memang
+# perlu. Kalau adb sendiri cuma lihat 1 device, jangan pakai -s/-d sama sekali:
+#   1. Gak perlu -- adb otomatis pakai satu-satunya device yang ada.
+#   2. Device id gaya mDNS wireless-debug ("adb-xxxx-tls-connect._tcp") kadang
+#      gak konsisten diterima persis oleh "adb -s" -- lihat CLAUDE.md changelog
+#      v2.6.7. Menghindari -s sepenuhnya saat tidak perlu = tidak ada resiko itu.
+#   "usb"      -> -d   (paksa pakai device USB, kalau memang ada >1 device nyambung)
+#   "ip:5555"  -> -s ip:5555   (paksa pakai device WiFi itu spesifik, kalau >1 device)
+# ============================================================
+function Get-AdbTargetArgs {
+    param([string]$TargetDeviceId)
+
+    $deviceCount = @(& adb devices | Select-String "\s+device$").Count
+    if ($deviceCount -le 1) {
+        return ,@()
+    }
+
+    # ponytail: leading "," stops PowerShell unwrapping a 1-element array back into a
+    # bare string on return -- without it "-d" + @("install",...) glues into "-dinstall"
+    if ($TargetDeviceId -eq "usb") {
+        return ,@("-d")
+    }
+    return ,@("-s", $TargetDeviceId)
+}
+
+# ============================================================
 # FUNGSI: Install APK via ADB
 # ============================================================
 function Install-APK {
@@ -338,10 +370,11 @@ function Install-APK {
     Write-Host "[4/4] Install APK..." -ForegroundColor Cyan
 
     $apk = "`"$ROOT\app\build\outputs\apk\debug\app-debug.apk`""
-    
+    $adbTarget = Get-AdbTargetArgs -TargetDeviceId $TargetDeviceId
+
     Write-Host "  Installing APK..." -ForegroundColor Gray
-    $process = Start-Process -FilePath "adb" -ArgumentList "install", "-r", $apk -Wait -NoNewWindow -PassThru
-    
+    $process = Start-Process -FilePath "adb" -ArgumentList ($adbTarget + @("install", "-r", $apk)) -Wait -NoNewWindow -PassThru
+
     if ($process.ExitCode -eq 0) {
         Write-Host "  Install OK" -ForegroundColor Green
         return $true
@@ -361,7 +394,8 @@ function Start-AppOnDevice {
     Write-Host "Membuka aplikasi di HP..." -ForegroundColor Cyan
 
     try {
-        Start-Process -FilePath "adb" -ArgumentList "shell", "am", "start", "-n", "$PackageName/$ACTIVITY_CLASS" -WindowStyle Hidden
+        $adbTarget = Get-AdbTargetArgs -TargetDeviceId $TargetDeviceId
+        Start-Process -FilePath "adb" -ArgumentList ($adbTarget + @("shell", "am", "start", "-n", "$PackageName/$ACTIVITY_CLASS")) -WindowStyle Hidden
         Write-Host "   Aplikasi terbuka di HP!" -ForegroundColor Green
         [System.Console]::Beep(1000, 500)
     } catch {

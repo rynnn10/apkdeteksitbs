@@ -1,7 +1,9 @@
 ﻿import React, { useState, useRef, useCallback, useEffect } from "react";
+import { ImagePlus, Image as GalleryIcon, Camera, ChevronDown, X, CheckCircle2 } from "lucide-react";
 import { predictOnDevice, isOnDeviceReady } from "../ondevice/model_loader";
+import { normalizeServerUrl } from "../lib/apiBase";
 
-/* Updated: Rabu, 15-07-2026 13:10 WIB | v2.5.0 | On-device mode now runs real TF.js classification (was dummy); mode-picker copy corrected */
+/* Updated: Kamis, 16-07-2026 10:00 WIB | v2.6.6 | Add "Memuat foto..." ready-check before Deteksi is clickable (fixes stray "undefined" from predicting too early) */
 const isAndroidWebView =
   typeof window !== "undefined" && window.location.protocol === "file:";
 
@@ -15,24 +17,22 @@ const MODE_OPTIONS = [
   {
     value: "ondevice",
     label: "On-Device",
-    desc: "Gunakan AI di HP (TF.js, 1 label per foto)",
+    desc: "Gunakan AI di HP (tanpa internet)",
   },
 ];
 
 export default function DeteksiBaru({ onHasil }) {
   const [image, setImage] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [imageReady, setImageReady] = useState(false);
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState("loading");
   const [forcedMode, setForcedMode] = useState("auto");
-  const [showCamera, setShowCamera] = useState(false);
-  const [cameraStream, setCameraStream] = useState(null);
   const [serverIp, setServerIp] = useState("");
   const [showIpInput, setShowIpInput] = useState(false);
   const [showModePicker, setShowModePicker] = useState(false);
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const LOCAL_HISTORY_KEY = "local_detection_history_v1";
 
   const loadLocalHistory = () => {
@@ -123,7 +123,7 @@ export default function DeteksiBaru({ onHasil }) {
   async function detectMode(forced, savedIp) {
     if (forced === "server" && savedIp) {
       try {
-        const res = await fetch(`http://${savedIp}:8000/api`);
+        const res = await fetch(`${normalizeServerUrl(savedIp)}/api`);
         if (res.ok) return "server";
       } catch {}
       // Fall through to check other options
@@ -141,7 +141,7 @@ export default function DeteksiBaru({ onHasil }) {
     // Auto mode: try server first
     if (savedIp) {
       try {
-        const res = await fetch(`http://${savedIp}:8000/api`);
+        const res = await fetch(`${normalizeServerUrl(savedIp)}/api`);
         if (res.ok) return "server";
       } catch {}
     }
@@ -178,7 +178,7 @@ export default function DeteksiBaru({ onHasil }) {
     if (!ip) return;
     localStorage.setItem("server_ip", ip);
     // Try connecting
-    fetch(`http://${ip}:8000/api`)
+    fetch(`${normalizeServerUrl(ip)}/api`)
       .then((r) => {
         if (r.ok) {
           setMode("server");
@@ -195,13 +195,13 @@ export default function DeteksiBaru({ onHasil }) {
         return {
           label: "SERVER",
           className: "server",
-          tip: `Backend: ${serverIp || "localhost"}:8000`,
+          tip: `Backend: ${serverIp ? normalizeServerUrl(serverIp) : "localhost:8000"}`,
         };
       case "ondevice":
         return {
           label: "ONDEVICE",
           className: "ondevice",
-          tip: "Klasifikasi TF.js di HP (1 label per foto, offline)",
+          tip: "Deteksi di HP (offline)",
         };
       case "offline":
         return {
@@ -221,12 +221,24 @@ export default function DeteksiBaru({ onHasil }) {
   };
 
   const apiBase =
-    mode === "server" && serverIp ? `http://${serverIp}:8000` : "";
+    mode === "server" && serverIp ? normalizeServerUrl(serverIp) : "";
 
   const handleFile = useCallback((file) => {
     if (!file) return;
     setImage(file);
-    setPreview(URL.createObjectURL(file));
+    setImageReady(false);
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    // Confirm the browser has actually decoded the photo before letting the user
+    // hit Deteksi — clicking too fast on a not-yet-decoded image was surfacing as
+    // an "undefined" error deeper in the predict flow.
+    const probe = new Image();
+    probe.onload = () => setImageReady(true);
+    probe.onerror = () => {
+      setImageReady(false);
+      alert("Gagal memuat foto. Coba pilih ulang.");
+    };
+    probe.src = url;
   }, []);
 
   const handleUpload = (e) => {
@@ -234,59 +246,13 @@ export default function DeteksiBaru({ onHasil }) {
     handleFile(file);
   };
 
-  const openCamera = async () => {
-    setShowCamera(true);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setShowCamera(false);
-      fileInputRef.current?.click();
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: "environment",
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-        },
-      });
-      setCameraStream(stream);
-      setTimeout(() => {
-        if (videoRef.current) videoRef.current.srcObject = stream;
-      }, 100);
-    } catch (err) {
-      setShowCamera(false);
-      fileInputRef.current?.click();
-    }
-  };
-
-  const captureFoto = () => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0);
-    canvas.toBlob(
-      (blob) => {
-        handleFile(new File([blob], "foto_tbs.jpg", { type: "image/jpeg" }));
-        closeCamera();
-      },
-      "image/jpeg",
-      0.9,
-    );
-  };
-
-  const closeCamera = () => {
-    if (cameraStream) {
-      cameraStream.getTracks().forEach((t) => t.stop());
-      setCameraStream(null);
-    }
-    setShowCamera(false);
+  const openCamera = () => {
+    cameraInputRef.current?.click();
   };
 
   const handlePredict = async () => {
     if (!image) return alert("Pilih atau ambil foto terlebih dahulu!");
+    if (!imageReady) return alert("Foto belum selesai dimuat, tunggu sebentar.");
     setLoading(true);
     try {
       if (mode === "server") {
@@ -350,7 +316,7 @@ export default function DeteksiBaru({ onHasil }) {
           >
             <span className="dot" />
             {badge.label}
-            <span style={{ marginLeft: 4, fontSize: "0.7rem" }}>▼</span>
+            <ChevronDown size={12} style={{ marginLeft: 2 }} />
           </span>
 
           {/* Mode picker dropdown */}
@@ -420,12 +386,12 @@ export default function DeteksiBaru({ onHasil }) {
           }}
         >
           <div style={{ fontWeight: 600, marginBottom: 6, color: "#374151" }}>
-            IP Laptop Server
+            IP Laptop Server (atau URL server cloud)
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <input
               type="text"
-              placeholder="192.168.1.5"
+              placeholder="192.168.1.5 atau https://nama.hf.space"
               value={serverIp}
               onChange={(e) => setServerIp(e.target.value)}
               style={{
@@ -450,10 +416,11 @@ export default function DeteksiBaru({ onHasil }) {
                 border: "none",
                 cursor: "pointer",
                 color: "#6b7280",
-                fontSize: "1.1rem",
+                display: "flex",
+                alignItems: "center",
               }}
             >
-              ✕
+              <X size={18} />
             </button>
           </div>
           <div
@@ -475,8 +442,31 @@ export default function DeteksiBaru({ onHasil }) {
         {preview ? (
           <div className="upload-zone has-image">
             <img src={preview} alt="Preview TBS" className="preview-img" />
-            <p style={{ fontSize: "0.8rem", color: "#6b7280" }}>
-              Foto siap diproses
+            <p style={{ fontSize: "0.8rem", color: imageReady ? "#16A34A" : "#6b7280" }}>
+              {imageReady ? (
+                <>
+                  <CheckCircle2
+                    size={14}
+                    style={{ verticalAlign: "-2px", marginRight: 4 }}
+                  />
+                  Foto siap diproses
+                </>
+              ) : (
+                <>
+                  <span
+                    className="spinner"
+                    style={{
+                      display: "inline-block",
+                      width: 12,
+                      height: 12,
+                      borderWidth: 2,
+                      marginRight: 6,
+                      verticalAlign: "middle",
+                    }}
+                  />
+                  Memuat foto...
+                </>
+              )}
             </p>
           </div>
         ) : (
@@ -484,13 +474,22 @@ export default function DeteksiBaru({ onHasil }) {
             className="upload-zone"
             onClick={() => fileInputRef.current?.click()}
           >
-            <div className="upload-icon">TBS</div>
+            <div className="upload-icon">
+              <ImagePlus size={32} />
+            </div>
             <div className="upload-text">Tap untuk upload foto TBS</div>
             <div className="upload-hint">JPG / PNG, maks 10 MB</div>
           </div>
         )}
         <input
           ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          onChange={handleUpload}
+          style={{ display: "none" }}
+        />
+        <input
+          ref={cameraInputRef}
           type="file"
           accept="image/*"
           capture="environment"
@@ -504,6 +503,7 @@ export default function DeteksiBaru({ onHasil }) {
             onClick={() => fileInputRef.current?.click()}
             style={{ flex: 1 }}
           >
+            <GalleryIcon size={18} />
             Galeri
           </button>
           <button
@@ -511,6 +511,7 @@ export default function DeteksiBaru({ onHasil }) {
             onClick={openCamera}
             style={{ flex: 1 }}
           >
+            <Camera size={18} />
             Kamera
           </button>
         </div>
@@ -520,7 +521,7 @@ export default function DeteksiBaru({ onHasil }) {
             <button
               className="btn btn-primary"
               onClick={handlePredict}
-              disabled={loading}
+              disabled={loading || !imageReady}
             >
               {loading ? (
                 <>
@@ -535,8 +536,10 @@ export default function DeteksiBaru({ onHasil }) {
                   />{" "}
                   Memproses...
                 </>
-              ) : (
+              ) : imageReady ? (
                 "Deteksi Kematangan"
+              ) : (
+                "Memuat foto..."
               )}
             </button>
             <button
@@ -544,6 +547,7 @@ export default function DeteksiBaru({ onHasil }) {
               onClick={() => {
                 setImage(null);
                 setPreview(null);
+                setImageReady(false);
               }}
               style={{ marginTop: 8 }}
             >
@@ -559,32 +563,9 @@ export default function DeteksiBaru({ onHasil }) {
       >
         <strong>Tips:</strong> Pastikan foto TBS jelas, pencahayaan cukup, dan
         seluruh tandan terlihat dalam frame untuk hasil optimal. Mode Server
-        mendeteksi banyak TBS sekaligus (bounding box); mode On-Device memberi
-        1 label untuk keseluruhan foto.
+        biasanya lebih teliti daripada mode On-Device.
       </div>
 
-      {showCamera && (
-        <div className="modal-overlay" onClick={closeCamera}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ marginBottom: 8 }}>Ambil Foto TBS</h3>
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              className="camera-view"
-            />
-            <canvas ref={canvasRef} style={{ display: "none" }} />
-            <div className="camera-actions">
-              <button className="btn btn-primary" onClick={captureFoto}>
-                Jepret!
-              </button>
-              <button className="btn btn-back" onClick={closeCamera}>
-                Batal
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
