@@ -24,8 +24,8 @@ import io
 from model_handler import get_detector
 from database import init_db, save_detection, get_all_history, get_stats
 
-APP_VERSION = "2.13.0"
-BUILD_DATE = "Senin, 28-12-2026"
+APP_VERSION = "2.14.0"
+BUILD_DATE = "Selasa, 29-12-2026"
 
 DEV_MODE = "--dev" in sys.argv
 

@@ -1,3 +1,6 @@
+## 2.14.0 (2026-12-29)
+- Ikon aplikasi baru: Smart TBS
+
 ## 2.13.0 (2026-12-28)
 - Popup keluar aplikasi dengan tampilan baru
 - Kartu hasil lebih ringkas, persen dibulatkan

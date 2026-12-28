@@ -108,6 +108,7 @@ App version is duplicated in three places that must be bumped together: `backend
 
 Newest first. Keep this updated on every change so a future session (or a fresh Claude instance) can pick up context without re-deriving it from git log. One entry per logical change, not per file.
 
+- **v2.14.0** (2026-12-29) — New launcher icon from the owner's "SMART TBS" artwork (all densities + adaptive; art sized 68dp of 108 so the title survives circle masks). App label unchanged.
 - **training script** (2026-12-28, no app version change) — YOLOv8s from scratch (Drive `tbs_train/besar`), runs on Colab or Kaggle (secret `ROBOFLOW_API_KEY`, 7 h cap, result in `/kaggle/working/hasil_tbs.zip`), adds Zenodo 11114885 (CC BY 4.0) with auto boxes and the owner's 15 ripe/overripe judgements, compares old vs new mAP, exports ONNX only. Ship only if better AND fast enough on the phone.
 - **v2.13.0** (2026-12-28) — Custom exit dialog (`tanyaKeluar()`), compact result cards, daily trend as plain rows instead of a stacked bar chart, box overlay wrapper now hugs the image (boxes drifted on portrait photos).
 - **v2.12.0** (2026-12-28) — On-device ONNX now runs 5 passes (full photo + four 60% crops; `addTileExtras` only adds crop boxes that are >=50%, not "Janjang kosong", and not covering a found box). "Unduh Foto Hasil" saves the annotated photo to Pictures/TBSDeteksi through a small JS bridge `AndroidSimpan` (MainActivity) - the only bridge.
