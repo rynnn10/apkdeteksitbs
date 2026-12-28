@@ -32,7 +32,7 @@ export default function App() {
             TBS Deteksi
           </h1>
           <p className="subtitle">
-            Deteksi Kematangan Tandan Buah Segar Kelapa Sawit
+            Cek Kematangan TBS Sawit
           </p>
         </div>
         <button
@@ -89,7 +89,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="footer">
-        <p>TBS Deteksi v2.10.1 — Senin, 28-12-2026</p>
+        <p>TBS Deteksi v2.10.2 — Senin, 28-12-2026</p>
       </footer>
     </div>
   );

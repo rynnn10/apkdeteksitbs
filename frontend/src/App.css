@@ -340,3 +340,9 @@ body {
   max-width: 100%; max-height: 280px; border-radius: 14px;
   object-fit: contain;
 }
+
+/* icon + label stay on one line on a 360dp-wide phone */
+.tab-btn { display: flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; padding: 10px 2px; font-size: 0.8rem; }
+.tab-btn svg { flex-shrink: 0; margin-right: 0 !important; }
+.btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
+.ai-badge, .stat-label { white-space: nowrap; }

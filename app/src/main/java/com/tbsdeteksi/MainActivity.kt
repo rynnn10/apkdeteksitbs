@@ -143,7 +143,10 @@ class MainActivity : ComponentActivity() {
                     webViewClient = object : WebViewClient() {
                         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                             super.onReceivedError(view, request, error)
-                            Toast.makeText(context, "Error: ${error?.description}", Toast.LENGTH_SHORT).show()
+                            // only when the page itself fails: probing for an optional model file is not an error
+                            if (request?.isForMainFrame == true) {
+                                Toast.makeText(context, "Error: ${error?.description}", Toast.LENGTH_SHORT).show()
+                            }
                         }
 
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {

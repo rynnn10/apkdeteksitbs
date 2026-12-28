@@ -1,3 +1,7 @@
+## 2.10.2 (2026-12-28)
+- Pesan error saat membuka Deteksi Baru sudah hilang
+- Teks tombol dan menu tidak lagi turun ke baris bawah
+
 ## 2.10.1 (2026-12-28)
 - Aplikasi selalu tegak (potret)
 - Menu Pengaturan dirapikan
