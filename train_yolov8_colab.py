@@ -30,6 +30,14 @@ version number (see backend/main.py APP_VERSION for that).
 # ============================================================
 !pip install ultralytics roboflow -q
 
+# Same notebook runs on Colab and on Kaggle. Kaggle only saves /kaggle/working,
+# so datasets go to a temp folder and only the results are kept.
+import os
+KAGGLE = os.path.exists("/kaggle/working")
+BASE = "/kaggle/temp" if KAGGLE else "/content"
+os.makedirs(BASE, exist_ok=True)
+os.chdir(BASE)
+
 # ============================================================
 # CELL 2: Download dataset from Roboflow
 # (Get free API key: https://universe.roboflow.com — sign up → API keys)
@@ -37,6 +45,10 @@ version number (see backend/main.py APP_VERSION for that).
 from roboflow import Roboflow
 
 API_KEY = ""  # <-- PASTE YOUR ROBOFLOW API KEY HERE
+if not API_KEY and KAGGLE:
+    # Kaggle: Add-ons > Secrets > ROBOFLOW_API_KEY (works with "Save & Run All")
+    from kaggle_secrets import UserSecretsClient
+    API_KEY = UserSecretsClient().get_secret("ROBOFLOW_API_KEY")
 if not API_KEY:
     API_KEY = input("Paste Roboflow API key: ")
 
@@ -233,17 +245,17 @@ from ultralytics import YOLO
 
 meta = json.load(urllib.request.urlopen("https://zenodo.org/api/records/11114885"))
 for f in meta["files"]:
-    name = "/content/" + os.path.basename(f["key"])
+    name = f"{BASE}/" + os.path.basename(f["key"])
     subprocess.run(["wget", "-q", "-O", name, f["links"]["self"]], check=True)
-    subprocess.run(["unzip", "-q", "-o", name, "-d", "/content/zen"], check=True)
+    subprocess.run(["unzip", "-q", "-o", name, "-d", f"{BASE}/zen"], check=True)
 
-urllib.request.urlretrieve("https://raw.githubusercontent.com/rynnn10/apkdeteksitbs/main/backend/model_output/yolov8_tbs.pt", "/content/lama.pt")
-boxer = YOLO("/content/lama.pt")
+urllib.request.urlretrieve("https://raw.githubusercontent.com/rynnn10/apkdeteksitbs/main/backend/model_output/yolov8_tbs.pt", f"{BASE}/lama.pt")
+boxer = YOLO(f"{BASE}/lama.pt")
 ZEN = {"ripe": "TBS masak", "overripe": "Terlalu masak", "unripe": "TBS mentah", "empty": "Janjang kosong"}
 # Owner's judgement (2026-12-28) on the 15 ripe/overripe photos the model disputed
 OWNER = {**dict.fromkeys([138, 249, 116, 245, 50, 243, 149, 127], "TBS masak"),
          **dict.fromkeys([184, 265, 267, 266, 155, 161, 124], "Terlalu masak")}
-photos = sorted(q for q in glob.glob("/content/zen/**/*", recursive=True) if q.lower().endswith(".jpg"))
+photos = sorted(q for q in glob.glob(f"{BASE}/zen/**/*", recursive=True) if q.lower().endswith(".jpg"))
 added = collections.Counter()
 for n, p in enumerate(photos):
     kelas = os.path.basename(os.path.dirname(p)).replace("Train", "").replace("Test", "").lower()
@@ -325,12 +337,16 @@ print(f"Removed {len(leaked)} leaking images from training data.")
 # ============================================================
 import os
 import torch
-from google.colab import drive
 from ultralytics import YOLO
 
 assert torch.cuda.is_available(), "No GPU: Runtime > Change runtime type > T4 GPU, then re-run from CELL 1"
-drive.mount("/content/drive")
-RUN = "/content/drive/MyDrive/tbs_train/besar"
+if KAGGLE:
+    OUT = "/kaggle/working/tbs_train"
+else:
+    from google.colab import drive
+    drive.mount("/content/drive")
+    OUT = "/content/drive/MyDrive/tbs_train"
+RUN = f"{OUT}/besar"
 last = f"{RUN}/weights/last.pt"
 
 if os.path.exists(last):
@@ -338,13 +354,16 @@ if os.path.exists(last):
 else:
     YOLO("yolov8s.pt").train(
         data=data_yaml, epochs=60, patience=10, imgsz=640, batch=16, device=0,
-        project="/content/drive/MyDrive/tbs_train", name="besar", exist_ok=True,
+        project=OUT, name="besar", exist_ok=True,
+        # Kaggle ends a session after about 9-12 h: fit the epochs into 7 h so
+        # evaluation and export still run.
+        **({"time": 7} if KAGGLE else {}),
     )
 
 # ============================================================
 # CELL 5: Evaluate, old model vs new on the same validation photos
 # ============================================================
-for label, path in (("LAMA", "/content/lama.pt"), ("BARU", f"{RUN}/weights/best.pt")):
+for label, path in (("LAMA", f"{BASE}/lama.pt"), ("BARU", f"{RUN}/weights/best.pt")):
     metrics = YOLO(path).val(data=data_yaml, verbose=False)
     print(f"{label}: mAP50 {metrics.box.map50:.3f}  mAP50-95 {metrics.box.map:.3f}")
     print(dict(zip(cfg["names"], (round(float(v), 3) for v in metrics.box.maps))))
@@ -353,14 +372,15 @@ for label, path in (("LAMA", "/content/lama.pt"), ("BARU", f"{RUN}/weights/best.
 # CELL 6: Export for the app (server .pt and ONNX) and download one zip
 # ============================================================
 import shutil
-from google.colab import files
-
-os.makedirs("/content/hasil", exist_ok=True)
-shutil.copy(f"{RUN}/weights/best.pt", "/content/hasil/yolov8_tbs.pt")
-os.chdir("/content/hasil")
+os.makedirs(f"{BASE}/hasil", exist_ok=True)
+shutil.copy(f"{RUN}/weights/best.pt", f"{BASE}/hasil/yolov8_tbs.pt")
+os.chdir(f"{BASE}/hasil")
 YOLO("yolov8_tbs.pt").export(format="onnx", imgsz=640, nms=True)
 with open("labels.txt", "w") as f:
     f.write("".join(n + "\n" for n in cfg["names"]))
-!zip -r /content/hasil_tbs.zip yolov8_tbs.pt yolov8_tbs.onnx labels.txt
-os.chdir("/content")
-files.download("/content/hasil_tbs.zip")
+ZIP = "/kaggle/working/hasil_tbs.zip" if KAGGLE else "/content/hasil_tbs.zip"
+shutil.make_archive(ZIP[:-4], "zip", ".")
+os.chdir(BASE)
+if not KAGGLE:  # on Kaggle: download hasil_tbs.zip from the Output tab
+    from google.colab import files
+    files.download(ZIP)
