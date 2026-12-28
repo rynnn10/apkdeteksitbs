@@ -4,6 +4,7 @@
   tulis catatannya di frontend\src\riwayat.txt, commit.
   Contoh: python "$HOME\.claude\antre.py" powershell -ExecutionPolicy Bypass -File rilis.ps1
 #>
+param([switch]$TanpaPasang) # terbitkan saja, mis. untuk menguji popup update di HP
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $Repo = "rynnn10/apkdeteksitbs" # harus sama dengan REPO di Updater.kt
@@ -31,7 +32,7 @@ $apk = "app\build\outputs\apk\debug\app-debug.apk"
 # satu HP bisa muncul dua kali (IP dan mDNS): pasang sekali per nomor seri
 adb start-server; Start-Sleep 5 # HP Wi-Fi baru muncul beberapa detik setelah adb menyala
 $sudah = @{}
-foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" })) {
+foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" -and -not $TanpaPasang })) {
     $seri = "$(adb -s $hp shell getprop ro.serialno)".Trim()
     if ($sudah[$seri]) { continue }
     adb -s $hp install -r $apk; Assert-Ok "pasang ke $hp"

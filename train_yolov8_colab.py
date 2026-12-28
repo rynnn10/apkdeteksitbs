@@ -331,7 +331,17 @@ os.makedirs("/content/hasil", exist_ok=True)
 shutil.copy(f"{RUN}/weights/best.pt", "/content/hasil/yolov8_tbs.pt")
 os.chdir("/content/hasil")
 YOLO("yolov8_tbs.pt").export(format="saved_model", imgsz=640, nms=True)
-!tensorflowjs_converter --input_format=tf_saved_model --output_format=tfjs_graph_model yolov8_tbs_saved_model model_tfjs_yolo
+# Colab's Python 3.13 breaks tensorflowjs_converter: stub the unused imports, restore
+# the numpy aliases, skip the outdated op list (TF.js runs TensorScatterUpdate).
+open("/content/conv.py", "w").write(chr(10).join([
+    "import sys, types, numpy as np",
+    "np.object, np.int, np.float, np.str = object, int, float, str",
+    "sys.modules['tensorflow_decision_forests'] = types.ModuleType('tensorflow_decision_forests')",
+    "sys.modules['tensorflow_hub'] = types.ModuleType('tensorflow_hub')",
+    "from tensorflowjs.converters.converter import pip_main",
+    "sys.exit(pip_main())"]))
+!pip install -q -U packaging setuptools
+!python /content/conv.py --skip_op_check --input_format=tf_saved_model --output_format=tfjs_graph_model yolov8_tbs_saved_model model_tfjs_yolo
 YOLO("yolov8_tbs.pt").export(format="onnx", imgsz=640, nms=True)
 with open("labels.txt", "w") as f:
     f.write("".join(n + "\n" for n in cfg["names"]))
