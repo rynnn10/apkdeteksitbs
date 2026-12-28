@@ -1,7 +1,7 @@
 /* Updated: Kamis, 16-07-2026 12:00 WIB | v2.6.8 | Higher-quality canvas resize (imageSmoothingQuality=high) so on-device preprocessing is closer to Ultralytics' own resize, for better box precision */
 import * as tf from "@tensorflow/tfjs";
 import * as ort from "onnxruntime-web/wasm";
-import { letterboxParams, mapBoxToOriginal, nonMaxSuppress } from "./yolo_geometry";
+import { letterboxParams, mapBoxToOriginal, nonMaxSuppress, addTileExtras, tileBoxToFull, TILE, TILE_ORIGINS } from "./yolo_geometry";
 
 // ONNX Runtime Web (CPU, fp32) is the on-device engine: TF.js WebGL computed the
 // retrained model wrongly on Mali-G57 (every score 0.00). numThreads=1 because
@@ -259,6 +259,7 @@ function rowsToDetections(rows, geom) {
 
     detections.push({
       bbox,
+      label,
       kelas_pred,
       kelas_en: KELAS_EN_MAP[kelas_pred],
       confidence: round1(conf * 100),
@@ -346,6 +347,23 @@ function canvasToNCHWTensor(canvas) {
  * when it's unavailable or errors out.
  */
 async function predictWithONNX(imageElement) {
+  const base = await runOnnx(imageElement);
+
+  const W = imageElement.naturalWidth || imageElement.width;
+  const H = imageElement.naturalHeight || imageElement.height;
+  const crop = document.createElement("canvas");
+  crop.width = Math.round(W * TILE);
+  crop.height = Math.round(H * TILE);
+  const extras = [];
+  for (const origin of TILE_ORIGINS) {
+    crop.getContext("2d").drawImage(imageElement, origin[0] * W, origin[1] * H, crop.width, crop.height, 0, 0, crop.width, crop.height);
+    for (const det of await runOnnx(crop)) extras.push({ ...det, bbox: tileBoxToFull(det.bbox, origin) });
+  }
+  return addTileExtras(base, extras);
+}
+
+// one pass of the model over an image or canvas
+async function runOnnx(imageElement) {
   const session = await getOnnxSession();
   const { canvas, scale, padX, padY, srcW, srcH } = letterboxCanvas(imageElement);
   const input = canvasToNCHWTensor(canvas);

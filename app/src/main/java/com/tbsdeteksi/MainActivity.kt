@@ -6,10 +6,13 @@ package com.tbsdeteksi
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.*
 import android.widget.Toast
@@ -82,6 +85,36 @@ class MainActivity : ComponentActivity() {
             putExtra(MediaStore.EXTRA_OUTPUT, uri)
             addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
+    }
+
+    /** "Unduh Foto Hasil": a WebView cannot download a data: URL itself. Only our bundled page is ever loaded here. */
+    private inner class Simpan {
+        @JavascriptInterface
+        fun simpanFoto(base64: String, nama: String) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 1)
+                pesan("Izinkan penyimpanan, lalu tekan Unduh sekali lagi")
+                return
+            }
+            try {
+                val data = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, File(nama).name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TBSDeteksi")
+                    }
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, data)!!
+                contentResolver.openOutputStream(uri)!!.use { it.write(android.util.Base64.decode(base64, android.util.Base64.DEFAULT)) }
+                pesan("Tersimpan di Galeri (folder TBSDeteksi)")
+            } catch (e: Exception) {
+                pesan("Gagal menyimpan foto: ${e.message}")
+            }
+        }
+
+        private fun pesan(teks: String) = runOnUiThread { Toast.makeText(this@MainActivity, teks, Toast.LENGTH_LONG).show() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -192,6 +225,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    addJavascriptInterface(Simpan(), "AndroidSimpan")
                     loadUrl("file:///android_asset/index.html")
                 }
             }

@@ -1,6 +1,6 @@
 /* Updated: Sabtu, 18-07-2026 09:30 WIB | v2.9.1 | Replace emoji icons with lucide-react */
 import React from "react";
-import { XCircle, Hourglass, CheckCircle2, AlertTriangle, Ban, SearchX, ArrowLeft } from "lucide-react";
+import { XCircle, Hourglass, CheckCircle2, AlertTriangle, Ban, SearchX, ArrowLeft, Download } from "lucide-react";
 
 const WARNA_KELAS = {
   mentah: "#DC2626",
@@ -28,6 +28,45 @@ function normalizeScore(score) {
   const num = Number(score);
   if (num > 1) return Math.min(num, 100); // already percentage
   return num * 100; // convert decimal to percentage
+}
+
+// draws the photo with its boxes and percentages, then saves it to the phone
+function unduhHasil(detections, src) {
+  const img = new Image();
+  img.onload = () => {
+    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k);
+    c.height = Math.round(img.naturalHeight * k);
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const font = Math.max(12, Math.round(Math.max(c.width, c.height) / 45));
+    g.font = `bold ${font}px sans-serif`;
+    g.textBaseline = "middle";
+    g.lineWidth = Math.max(2, font / 5);
+    for (const det of detections) {
+      if (!det.bbox) continue;
+      const warna = det.warna || WARNA_KELAS[det.kelas_pred] || "#16A34A";
+      const { x1, y1, x2, y2 } = det.bbox;
+      g.strokeStyle = g.fillStyle = warna;
+      g.strokeRect(x1 * c.width, y1 * c.height, (x2 - x1) * c.width, (y2 - y1) * c.height);
+      const teks = `${det.kelas_pred.replace("_", " ")} ${normalizeScore(det.confidence).toFixed(1)}%`;
+      const lebar = g.measureText(teks).width + font * 0.6;
+      const x = Math.min(x1 * c.width, c.width - lebar);
+      const y = Math.max(0, y1 * c.height - font * 1.4);
+      g.fillRect(x, y, lebar, font * 1.4);
+      g.fillStyle = "#fff";
+      g.fillText(teks, x + font * 0.3, y + font * 0.7);
+    }
+    const url = c.toDataURL("image/jpeg", 0.92);
+    const nama = `TBS_${Date.now()}.jpg`;
+    if (window.AndroidSimpan) {
+      window.AndroidSimpan.simpanFoto(url.split(",")[1], nama); // Android shows the result as a toast
+    } else {
+      Object.assign(document.createElement("a"), { href: url, download: nama }).click();
+    }
+  };
+  img.src = src;
 }
 
 function DetectionCard({ det, index }) {
@@ -236,6 +275,16 @@ export default function HasilDeteksi({ hasil, gambarPreview, onBack }) {
       {detections.map((det, i) => (
         <DetectionCard key={i} det={det} index={i} />
       ))}
+
+      {gambarPreview && total > 0 && (
+        <button
+          className="btn btn-primary"
+          onClick={() => unduhHasil(detections, gambarPreview)}
+          style={{ width: "100%", marginBottom: 10 }}
+        >
+          <Download size={16} /> Unduh Foto Hasil
+        </button>
+      )}
 
       <div style={{ display: "flex", gap: 10 }}>
         <button className="btn btn-back" onClick={onBack} style={{ flex: 1 }}>

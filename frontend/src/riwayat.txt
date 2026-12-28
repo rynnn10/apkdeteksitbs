@@ -1,3 +1,7 @@
+## 2.12.0 (2026-12-28)
+- Tombol "Unduh Foto Hasil": foto dengan kotak dan persen tersimpan di Galeri
+- Deteksi lebih teliti untuk foto berisi banyak tandan (sedikit lebih lama)
+
 ## 2.11.3 (2026-12-28)
 - Perbaikan: di sebagian HP, tandan sawit tidak terdeteksi sama sekali
 - Mesin AI di HP diganti (ONNX), lebih akurat

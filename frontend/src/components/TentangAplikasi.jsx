@@ -66,7 +66,7 @@ export default function TentangAplikasi({ onClose }) {
                 <li>Android: Kotlin (WebView)</li>
                 <li>Tampilan: React + Vite</li>
                 <li>Server: Python + FastAPI, SQLite</li>
-                <li>AI: YOLOv8 (server: PyTorch, HP: TensorFlow.js)</li>
+                <li>AI: YOLOv8 (server: PyTorch, HP: ONNX Runtime)</li>
               </ul>
             </details>
 
@@ -75,7 +75,7 @@ export default function TentangAplikasi({ onClose }) {
               <ol>
                 <li>Unggah <code>train_tbs_colab.ipynb</code> ke Google Colab (GPU T4).</li>
                 <li>Jalankan kotak satu per satu sampai terunduh <code>hasil_tbs.zip</code>.</li>
-                <li>Salin <code>model_tfjs_yolo</code> ke <code>frontend/public/</code> dan model server ke <code>backend/model_output/</code>.</li>
+                <li>Salin <code>best.onnx</code> ke <code>frontend/public/model_onnx_yolo/</code> dan model server ke <code>backend/model_output/</code>.</li>
                 <li>Naikkan versi, lalu jalankan <code>rilis.ps1</code>.</li>
               </ol>
             </details>

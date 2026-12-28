@@ -1,6 +1,6 @@
 // Run: node frontend/src/ondevice/yolo_geometry.test.mjs
 import assert from "node:assert";
-import { letterboxParams, mapBoxToOriginal, clamp01, nonMaxSuppress } from "./yolo_geometry.js";
+import { letterboxParams, mapBoxToOriginal, clamp01, nonMaxSuppress, addTileExtras, tileBoxToFull } from "./yolo_geometry.js";
 
 // Portrait image (typical phone photo, 1080x1920): fits height, pads left/right.
 {
@@ -75,6 +75,20 @@ assert.strictEqual(clamp01(0.5), 0.5);
   assert.strictEqual(kept.length, 2);
   assert.strictEqual(kept[0].confidence, 90);
   assert.strictEqual(kept[1].confidence, 80);
+}
+
+// tiles: only confident, non-overlapping, non-"Janjang kosong" boxes get added
+{
+  const box = (x1, x2) => ({ x1, y1: 0, x2, y2: 0.5 });
+  const base = [{ confidence: 80, bbox: box(0, 0.4) }];
+  const out = addTileExtras(base, [
+    { confidence: 90, bbox: box(0.05, 0.3) }, // piece of the found bunch
+    { confidence: 70, bbox: box(0.5, 0.9) }, // new
+    { confidence: 40, bbox: box(0.92, 1) }, // too unsure
+    { confidence: 79, bbox: box(0.42, 0.48), label: "Janjang kosong" },
+  ]);
+  assert.deepStrictEqual(out.map((d) => d.confidence), [80, 70]);
+  assert.deepStrictEqual(tileBoxToFull({ x1: 0, y1: 0, x2: 1, y2: 1 }, [0.4, 0]), { x1: 0.4, y1: 0, x2: 1, y2: 0.6 });
 }
 
 console.log("yolo_geometry: all checks passed");

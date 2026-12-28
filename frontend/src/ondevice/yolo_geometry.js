@@ -80,3 +80,23 @@ export function nonMaxSuppress(detections, iouThreshold = 0.5, containThreshold 
   }
   return kept;
 }
+
+// Second, closer look: the model (trained at 640) misses bunches in crowded
+// photos, so four overlapping 60% crops are searched too. Crops also produce
+// junk (pieces of big bunches, "empty bunch" on dry fronds), so their boxes are
+// only ever ADDED, when confident and not covering something already found.
+export const TILE = 0.6;
+export const TILE_ORIGINS = [[0, 0], [1 - TILE, 0], [0, 1 - TILE], [1 - TILE, 1 - TILE]];
+
+export function tileBoxToFull(b, [ox, oy]) {
+  return { x1: ox + b.x1 * TILE, y1: oy + b.y1 * TILE, x2: ox + b.x2 * TILE, y2: oy + b.y2 * TILE };
+}
+
+export function addTileExtras(base, extras, minConfidence = 50) {
+  const found = [...base];
+  for (const det of [...extras].sort((a, b) => b.confidence - a.confidence)) {
+    if (det.confidence < minConfidence || det.label === "Janjang kosong") continue;
+    if (found.every((k) => intersectionOverMin(k.bbox, det.bbox) < 0.5)) found.push(det);
+  }
+  return found;
+}
