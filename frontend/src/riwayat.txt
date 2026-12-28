@@ -1,3 +1,8 @@
+## 2.10.1 (2026-12-28)
+- Aplikasi selalu tegak (potret)
+- Menu Pengaturan dirapikan
+- Riwayat update punya jendela sendiri
+
 ## 2.10.0 (2026-12-28)
 - Aplikasi bisa update sendiri dari dalam aplikasi
 - Tidak ada lagi hasil tebakan acak saat tandan tidak ditemukan

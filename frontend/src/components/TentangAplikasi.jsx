@@ -1,85 +1,92 @@
-/* Updated: Sabtu, 18-07-2026 09:30 WIB | v2.9.1 | Replace emoji icons with lucide-react */
-import { Info, TreePalm, Code2, User, BookOpen } from "lucide-react";
+/* Settings popup + update history popup */
+import { useState } from "react";
+import { Settings, History, ArrowLeft } from "lucide-react";
 import riwayat from "../riwayat.txt?raw"; // the same file rilis.ps1 attaches to each release
 
+// "## 2.10.0 (date)\n- change" per version; newest first
+const VERSIONS = riwayat
+  .split(/^## /m)
+  .filter((block) => block.trim())
+  .map((block) => {
+    const [head, ...lines] = block.trim().split(/\r?\n/);
+    return { head, changes: lines.map((l) => l.replace(/^- /, "")).filter(Boolean) };
+  });
+
 export default function TentangAplikasi({ onClose }) {
+  const [showHistory, setShowHistory] = useState(false);
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ marginBottom: 12, display: "flex", alignItems: "center", gap: 8 }}>
-          <Info size={20} /> Tentang Aplikasi
-        </h3>
+        {showHistory ? (
+          <>
+            <h3 className="modal-title">
+              <History size={20} /> Riwayat Update
+            </h3>
+            {VERSIONS.map((v) => (
+              <div className="settings-item" key={v.head}>
+                <strong>v{v.head}</strong>
+                <ul>
+                  {v.changes.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            <button className="btn btn-outline" onClick={() => setShowHistory(false)}>
+              <ArrowLeft size={16} /> Kembali
+            </button>
+          </>
+        ) : (
+          <>
+            <h3 className="modal-title">
+              <Settings size={20} /> Pengaturan
+            </h3>
+            <p className="settings-version">Versi terpasang: v{VERSIONS[0].head.split(" ")[0]}</p>
 
-        <section style={{ marginBottom: 16 }}>
-          <h4 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <TreePalm size={16} /> Cara Kerja
-          </h4>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.6 }}>
-            Ambil atau upload foto TBS (Tandan Buah Segar) kelapa sawit, lalu
-            AI akan menebak tingkat kematangannya (mentah, kurang matang,
-            matang, terlalu matang, atau abnormal/kosong) beserta rekomendasi.
-            Ada 3 cara deteksi: <strong>Server</strong> (AI jalan di laptop/cloud,
-            paling akurat, butuh internet/WiFi), <strong>On-Device</strong>
-            (AI jalan langsung di HP, tetap bisa dipakai tanpa internet), dan{" "}
-            <strong>Offline</strong> (kalau tidak ada AI sama sekali).
-          </p>
-        </section>
+            <button className="btn btn-outline" onClick={() => setShowHistory(true)}>
+              <History size={16} /> Riwayat Update
+            </button>
 
-        <section style={{ marginBottom: 16 }}>
-          <h4 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Code2 size={16} /> Komponen &amp; Bahasa Pemrograman
-          </h4>
-          <ul style={{ fontSize: "0.9rem", lineHeight: 1.6, paddingLeft: 18 }}>
-            <li><strong>Aplikasi Android:</strong> Kotlin + Jetpack Compose (WebView)</li>
-            <li><strong>Tampilan (Frontend):</strong> React + Vite (JavaScript)</li>
-            <li><strong>Server (Backend):</strong> Python + FastAPI</li>
-            <li><strong>Model AI:</strong> YOLOv8 (Ultralytics), dijalankan di server via PyTorch atau di HP via TensorFlow.js</li>
-            <li><strong>Database:</strong> SQLite</li>
-          </ul>
-        </section>
+            <details className="settings-item">
+              <summary>Cara Kerja</summary>
+              <p>
+                Ambil atau pilih foto tandan sawit, lalu AI menebak tingkat
+                kematangannya (mentah, kurang matang, matang, terlalu matang,
+                atau busuk) beserta saran. <strong>Server</strong>: AI di
+                laptop/cloud, paling teliti. <strong>On-Device</strong>: AI di
+                HP, bisa tanpa internet. <strong>Offline</strong>: tidak ada AI
+                yang bisa dipakai.
+              </p>
+            </details>
 
-        <section style={{ marginBottom: 16 }}>
-          <h4 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <User size={16} /> Pembuat
-          </h4>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.6 }}>RIYAN 2026</p>
-        </section>
+            <details className="settings-item">
+              <summary>Komponen Aplikasi</summary>
+              <ul>
+                <li>Android: Kotlin (WebView)</li>
+                <li>Tampilan: React + Vite</li>
+                <li>Server: Python + FastAPI, SQLite</li>
+                <li>AI: YOLOv8 (server: PyTorch, HP: TensorFlow.js)</li>
+              </ul>
+            </details>
 
-        <section style={{ marginBottom: 4 }}>
-          <h4 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <BookOpen size={16} /> Panduan Training &amp; Convert Model (Offline)
-          </h4>
-          <p style={{ fontSize: "0.9rem", lineHeight: 1.6 }}>
-            Untuk melatih ulang atau memperbarui model AI supaya bisa jalan
-            offline di HP (mode On-Device):
-          </p>
-          <ol style={{ fontSize: "0.9rem", lineHeight: 1.6, paddingLeft: 18 }}>
-            <li>Buka <code>train_yolov8_colab.py</code> di Google Colab, jalankan cell satu-satu (dari kumpulkan dataset sampai training selesai).</li>
-            <li>Unduh hasil model <code>best.pt</code> dari Colab.</li>
-            <li>Di cell "TF.js Export", upload <code>best.pt</code> tadi, jalankan sampai selesai, lalu unduh <code>yolov8_tbs_web.zip</code>.</li>
-            <li>Ekstrak isi zip ke folder <code>frontend/public/model_tfjs_yolo/</code> di project ini (timpa yang lama).</li>
-            <li>Build ulang aplikasi (<code>.\run.ps1</code>) supaya model baru ikut terpasang di dalam APK — setelah itu mode On-Device bisa dipakai tanpa internet sama sekali.</li>
-          </ol>
-          <p style={{ fontSize: "0.85rem", color: "#6b7280", marginTop: 6 }}>
-            Detail lengkap ada di file <code>AGENTS.md</code> dan{" "}
-            <code>CLAUDE.md</code> di dalam project.
-          </p>
-        </section>
+            <details className="settings-item">
+              <summary>Panduan Latih Ulang AI</summary>
+              <ol>
+                <li>Unggah <code>train_tbs_colab.ipynb</code> ke Google Colab (GPU T4).</li>
+                <li>Jalankan kotak satu per satu sampai terunduh <code>hasil_tbs.zip</code>.</li>
+                <li>Salin <code>model_tfjs_yolo</code> ke <code>frontend/public/</code> dan model server ke <code>backend/model_output/</code>.</li>
+                <li>Naikkan versi, lalu jalankan <code>rilis.ps1</code>.</li>
+              </ol>
+            </details>
 
-        <section style={{ marginTop: 16 }}>
-          <h4>Riwayat Versi</h4>
-          <p style={{ fontSize: "0.85rem", lineHeight: 1.6, whiteSpace: "pre-line" }}>
-            {riwayat.replace(/^## /gm, "v")}
-          </p>
-        </section>
+            <p className="settings-version">RIYAN 2026</p>
 
-        <button
-          className="btn btn-outline"
-          onClick={onClose}
-          style={{ width: "100%", marginTop: 8 }}
-        >
-          Tutup
-        </button>
+            <button className="btn btn-outline" onClick={onClose}>
+              Tutup
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

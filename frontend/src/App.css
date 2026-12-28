@@ -321,6 +321,12 @@ body {
   box-shadow: 0 20px 50px rgba(0,0,0,0.3);
 }
 .modal-content h3 { color: #14532d; }
+.modal-title { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.settings-version { font-size: 0.85rem; text-align: center; margin: 8px 0; }
+.settings-item { border: 1px solid #d1fae5; border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 0.9rem; line-height: 1.6; }
+.settings-item summary { font-weight: 600; color: #16A34A; cursor: pointer; }
+.settings-item ul, .settings-item ol { padding-left: 18px; }
+.modal-content .btn { width: 100%; margin-top: 8px; }
 .modal-content h4 { color: #16A34A; font-size: 0.95rem; margin-bottom: 6px; margin-top: 4px; }
 .modal-content p, .modal-content li { color: #374151; }
 .modal-content ul, .modal-content ol { margin-top: 6px; }

@@ -24,7 +24,7 @@ import io
 from model_handler import get_detector
 from database import init_db, save_detection, get_all_history, get_stats
 
-APP_VERSION = "2.10.0"
+APP_VERSION = "2.10.1"
 BUILD_DATE = "Senin, 28-12-2026"
 
 DEV_MODE = "--dev" in sys.argv
