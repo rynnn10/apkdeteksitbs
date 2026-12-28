@@ -6,11 +6,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
   Tooltip,
   ResponsiveContainer,
   Legend,
@@ -22,6 +17,7 @@ const WARNA_MAP = {
   matang: "#16A34A",
   terlalu_matang: "#EA580C",
   busuk: "#6B21A8",
+  tidak_dikenal: "#9CA3AF",
 };
 
 const LOCAL_HISTORY_KEY = "local_detection_history_v1";
@@ -63,6 +59,7 @@ const LABEL_BAHASA = {
   matang: "Matang",
   terlalu_matang: "Terlalu Matang",
   busuk: "Busuk",
+  tidak_dikenal: "Tidak terdeteksi",
 };
 
 export default function Dashboard() {
@@ -133,15 +130,17 @@ export default function Dashboard() {
     }),
   );
 
+  // newest day first; bar length is relative to the busiest day
   const dailyData = Object.entries(stats.daily || {})
-    .map(([tgl, kelasCounts]) => {
-      const row = { tgl: tgl?.slice(5) || tgl };
-      Object.entries(WARNA_MAP).forEach(([k]) => {
-        row[k] = kelasCounts[k] || 0;
-      });
-      return row;
+    .map(([tgl, counts]) => {
+      const isi = Object.keys(WARNA_MAP).filter((k) => k !== "tidak_dikenal" && counts[k]).map((k) => [k, counts[k]]);
+      return { tgl, isi, total: isi.reduce((n, [, v]) => n + v, 0) };
     })
-    .sort((a, b) => a.tgl?.localeCompare?.(b.tgl) || 0);
+    .filter((d) => d.total > 0)
+    .sort((a, b) => b.tgl.localeCompare(a.tgl));
+  const terbanyak = Math.max(1, ...dailyData.map((d) => d.total));
+  const namaHari = (tgl) =>
+    new Date(`${tgl}T12:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" });
 
   return (
     <div>
@@ -200,24 +199,27 @@ export default function Dashboard() {
             <BarChart3 size={16} style={{ verticalAlign: "-3px", marginRight: 5 }} />
             Tren Harian (7 Hari Terakhir)
           </h4>
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={dailyData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="tgl" fontSize={10} />
-              <YAxis fontSize={10} allowDecimals={false} />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontSize: "0.7rem" }} />
-              {Object.entries(WARNA_MAP).map(([k, v]) => (
-                <Bar
-                  key={k}
-                  dataKey={k}
-                  name={LABEL_BAHASA[k] || k}
-                  fill={v}
-                  stackId="a"
-                />
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
+          {dailyData.map((d) => (
+            <div className="hari" key={d.tgl}>
+              <div className="hari-atas">
+                <span>{namaHari(d.tgl)}</span>
+                <strong>{d.total} tandan</strong>
+              </div>
+              <div className="hari-bar" style={{ width: `${(d.total / terbanyak) * 100}%` }}>
+                {d.isi.map(([k, v]) => (
+                  <div key={k} style={{ flex: v, backgroundColor: WARNA_MAP[k] }} />
+                ))}
+              </div>
+              <div className="hari-rinci">
+                {d.isi.map(([k, v]) => (
+                  <span key={k}>
+                    <i style={{ backgroundColor: WARNA_MAP[k] }} />
+                    {LABEL_BAHASA[k]} <b>{v}</b>
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

@@ -89,7 +89,7 @@ export default function App() {
 
       {/* Footer */}
       <footer className="footer">
-        <p>TBS Deteksi v2.12.0 — Senin, 28-12-2026</p>
+        <p>TBS Deteksi v2.13.0 — Senin, 28-12-2026</p>
       </footer>
     </div>
   );

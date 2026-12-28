@@ -50,7 +50,7 @@ function unduhHasil(detections, src) {
       const { x1, y1, x2, y2 } = det.bbox;
       g.strokeStyle = g.fillStyle = warna;
       g.strokeRect(x1 * c.width, y1 * c.height, (x2 - x1) * c.width, (y2 - y1) * c.height);
-      const teks = `${det.kelas_pred.replace("_", " ")} ${normalizeScore(det.confidence).toFixed(1)}%`;
+      const teks = `${det.kelas_pred.replace("_", " ")} ${normalizeScore(det.confidence).toFixed(0)}%`;
       const lebar = g.measureText(teks).width + font * 0.6;
       const x = Math.min(x1 * c.width, c.width - lebar);
       const y = Math.max(0, y1 * c.height - font * 1.4);
@@ -85,76 +85,46 @@ function DetectionCard({ det, index }) {
     .map(([k, v]) => [k, normalizeScore(v)])
     .sort((a, b) => b[1] - a[1]);
 
-  const rekomendasiColor =
-    kelas_pred === "matang"
-      ? "#16A34A"
-      : kelas_pred === "kurang_matang"
-        ? "#D97706"
-        : kelas_pred === "terlalu_matang"
-          ? "#EA580C"
-          : "#DC2626";
-
   return (
     <div className="card" style={{ overflow: "hidden", marginBottom: 12 }}>
       <div className="result-header" style={{ backgroundColor: bg_warna }}>
         <div className="result-icon">
-          <Icon size={36} color={warna} />
+          <Icon size={32} color={warna} />
         </div>
-        <div>
-          <div
-            className="result-label"
-            style={{ color: warna, textTransform: "capitalize" }}
-          >
+        <div style={{ minWidth: 0 }}>
+          <div className="result-label" style={{ color: warna, textTransform: "capitalize" }}>
             #{index + 1} {kelas_pred.replace("_", " ")}
           </div>
           <div style={{ fontSize: "0.8rem", color: "#6b7280" }}>{kelas_en}</div>
         </div>
         <div className="result-confidence" style={{ color: warna }}>
-          {confidence.toFixed(1)}
+          {confidence.toFixed(0)}
           <span>%</span>
         </div>
       </div>
 
-      <div
-        className="rekomendasi-box"
-        style={{ borderLeftColor: rekomendasiColor, background: bg_warna }}
-      >
+      <div className="yakin">
+        <span>Tingkat keyakinan</span>
+        <div className="yakin-bar">
+          <div style={{ width: `${confidence}%`, backgroundColor: warna }} />
+        </div>
+      </div>
+
+      <div className="rekomendasi-box" style={{ borderLeftColor: warna, background: bg_warna, marginBottom: 0 }}>
         {rekomendasi}
       </div>
 
-      {sortedScores.length > 0 && (
-        <div>
-          <h4
-            style={{
-              fontSize: "0.9rem",
-              marginBottom: 10,
-              color: "#374151",
-            }}
-          >
-            Confidence Score per Kategori:
-          </h4>
-          <div className="score-list">
-            {sortedScores.map(([kelas, pct]) => {
-              const c = WARNA_KELAS[kelas] || "#6b7280";
-              return (
-                <div className="score-item" key={kelas}>
-                  <div className="score-label">{kelas.replace("_", " ")}</div>
-                  <div className="score-bar-bg">
-                    <div
-                      className="score-bar-fill"
-                      style={{
-                        width: `${pct}%`,
-                        backgroundColor: c,
-                      }}
-                    >
-                      {pct > 15 ? `${pct.toFixed(1)}%` : ""}
-                    </div>
-                  </div>
-                  <div className="score-value">{pct.toFixed(1)}%</div>
-                </div>
-              );
-            })}
-          </div>
+      {sortedScores.length > 1 && (
+        <div className="score-list" style={{ marginTop: 12 }}>
+          {sortedScores.map(([kelas, pct]) => (
+            <div className="score-item" key={kelas}>
+              <div className="score-label">{kelas.replace("_", " ")}</div>
+              <div className="score-bar-bg">
+                <div className="score-bar-fill" style={{ width: `${pct}%`, backgroundColor: WARNA_KELAS[kelas] || "#6b7280" }} />
+              </div>
+              <div className="score-value">{pct.toFixed(0)}%</div>
+            </div>
+          ))}
         </div>
       )}
     </div>
@@ -163,14 +133,12 @@ function DetectionCard({ det, index }) {
 
 function BoundingBoxes({ detections, gambarPreview }) {
   return (
-    <div
-      style={{ position: "relative", display: "inline-block", width: "100%" }}
-    >
+    <div style={{ position: "relative", width: "fit-content", maxWidth: "100%", margin: "0 auto" }}>
       <img
         src={gambarPreview}
         alt="TBS"
         className="preview-img"
-        style={{ width: "100%", maxHeight: 300 }}
+        style={{ display: "block", maxWidth: "100%", maxHeight: 420 }}
       />
       {detections.map((det, i) => {
         if (!det.bbox) return null;
@@ -193,8 +161,8 @@ function BoundingBoxes({ detections, gambarPreview }) {
             <span
               style={{
                 position: "absolute",
-                top: -20,
-                left: 0,
+                top: y1 < 0.08 ? 0 : -20,
+                ...(x1 > 0.55 ? { right: 0 } : { left: 0 }),
                 background: det.warna || "#16A34A",
                 color: "#fff",
                 fontSize: 11,
@@ -206,7 +174,7 @@ function BoundingBoxes({ detections, gambarPreview }) {
               }}
             >
               {det.kelas_pred?.replace("_", " ")}{" "}
-              {normalizeScore(det.confidence).toFixed(1)}%
+              {normalizeScore(det.confidence).toFixed(0)}%
             </span>
           </div>
         );

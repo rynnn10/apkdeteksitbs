@@ -5,15 +5,23 @@
 package com.tbsdeteksi
 
 import android.Manifest
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.view.Gravity
+import android.view.Window
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.webkit.*
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -117,6 +125,58 @@ class MainActivity : ComponentActivity() {
         private fun pesan(teks: String) = runOnUiThread { Toast.makeText(this@MainActivity, teks, Toast.LENGTH_LONG).show() }
     }
 
+    /** Popup keluar, gaya sama dengan popup update. */
+    private fun tanyaKeluar() {
+        val dp = resources.displayMetrics.density
+        fun px(v: Int) = (v * dp).toInt()
+        fun box(color: Int, radius: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radius * dp }
+        fun label(isi: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+            text = isi
+            textSize = size
+            gravity = Gravity.CENTER
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+        fun button(isi: String, color: Int, textColor: Int) = label(isi, 16f, textColor, true).apply {
+            setPadding(0, px(13), 0, px(13))
+            background = box(color, 14)
+        }
+        fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun row(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(top) }
+
+        val header = column().apply {
+            setPadding(px(20), px(20), px(20), px(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF14532D.toInt(), 0xFF16A34A.toInt())).apply {
+                cornerRadii = floatArrayOf(22 * dp, 22 * dp, 22 * dp, 22 * dp, 0f, 0f, 0f, 0f)
+            }
+            addView(label("\uD83C\uDF34", 40f, Color.WHITE))
+            addView(label("Keluar Aplikasi?", 22f, Color.WHITE, true), row(4))
+        }
+        val tetap = button("Tetap di sini", 0xFF16A34A.toInt(), Color.WHITE)
+        val keluar = button("Keluar", 0xFFFEE2E2.toInt(), 0xFFB91C1C.toInt())
+        val body = column().apply {
+            setPadding(px(18), px(16), px(18), px(18))
+            addView(label("Riwayat deteksi tetap tersimpan.", 14f, 0xFF6B7280.toInt()))
+            addView(tetap, row(16))
+            addView(keluar, row(8))
+        }
+        val popup = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(column().apply {
+                background = box(Color.WHITE, 22)
+                addView(header, row(0))
+                addView(body, row(0))
+            })
+        }
+        tetap.setOnClickListener { popup.dismiss() }
+        keluar.setOnClickListener { finish() }
+        popup.show()
+        popup.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout((resources.displayMetrics.widthPixels * 0.82f).toInt(), -2)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -130,12 +190,7 @@ class MainActivity : ComponentActivity() {
         // ponytail: OnBackPressedCallback — non-deprecated, no crash
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Keluar Aplikasi")
-                    .setMessage("Yakin ingin keluar dari TBS Deteksi?")
-                    .setPositiveButton("Ya") { _, _ -> finish() }
-                    .setNegativeButton("Batal", null)
-                    .show()
+                tanyaKeluar()
             }
         })
 

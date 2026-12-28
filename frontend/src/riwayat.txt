@@ -1,3 +1,9 @@
+## 2.13.0 (2026-12-28)
+- Popup keluar aplikasi dengan tampilan baru
+- Kartu hasil lebih ringkas, persen dibulatkan
+- Tren harian lebih mudah dibaca
+- Perbaikan: kotak deteksi bergeser pada foto tegak
+
 ## 2.12.0 (2026-12-28)
 - Tombol "Unduh Foto Hasil": foto dengan kotak dan persen tersimpan di Galeri
 - Deteksi lebih teliti untuk foto berisi banyak tandan (sedikit lebih lama)

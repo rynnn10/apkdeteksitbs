@@ -180,7 +180,7 @@ body {
   padding: 16px; border-radius: 14px; margin-bottom: 12px;
 }
 .result-icon { font-size: 2.5rem; }
-.result-label { font-size: 1.3rem; font-weight: 700; }
+.result-label { font-size: 1.1rem; font-weight: 700; white-space: nowrap; }
 .result-confidence { font-size: 2rem; font-weight: 800; margin-left: auto; }
 .result-confidence span { font-size: 1rem; font-weight: 500; }
 
@@ -346,3 +346,16 @@ body {
 .tab-btn svg { flex-shrink: 0; margin-right: 0 !important; }
 .btn { white-space: nowrap; padding-left: 10px; padding-right: 10px; }
 .ai-badge, .stat-label { white-space: nowrap; }
+
+/* confidence bar on a result card */
+.yakin { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 0.8rem; color: #6b7280; white-space: nowrap; }
+.yakin-bar { flex: 1; height: 8px; background: #f3f4f6; border-radius: 4px; overflow: hidden; }
+.yakin-bar div { height: 100%; border-radius: 4px; }
+
+/* dashboard: one row per day */
+.hari { padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+.hari:last-child { border-bottom: 0; }
+.hari-atas { display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 6px; }
+.hari-bar { display: flex; gap: 2px; height: 14px; min-width: 24px; border-radius: 7px; overflow: hidden; }
+.hari-rinci { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 0.75rem; color: #4b5563; }
+.hari-rinci i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
