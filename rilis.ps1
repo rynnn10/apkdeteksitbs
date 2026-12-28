@@ -22,10 +22,8 @@ if (git status --porcelain --untracked-files=no -- frontend/src app/src/main/jav
 Push-Location frontend; npm run build; Assert-Ok "build tampilan"; Pop-Location
 Remove-Item app\src\main\assets\* -Recurse -Force -ErrorAction SilentlyContinue
 Copy-Item frontend\dist\* app\src\main\assets\ -Recurse -Force
-# mesin ONNX (13 MB) hanya ikut kalau modelnya ada
-if (-not (Test-Path app\src\main\assets\model_onnx_yolo\best.onnx)) {
-    Remove-Item app\src\main\assets\ort, app\src\main\assets\assets\*.wasm -Recurse -Force -ErrorAction SilentlyContinue
-}
+# salinan mesin ONNX buatan Vite tidak dipakai (aplikasi membaca ort\); jangan kirim dua kali
+Remove-Item app\src\main\assets\assets\*.wasm -Force -ErrorAction SilentlyContinue
 .\gradlew.bat assembleDebug --console=plain; Assert-Ok "gradle"
 $apk = "app\build\outputs\apk\debug\app-debug.apk"
 

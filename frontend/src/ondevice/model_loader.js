@@ -3,16 +3,10 @@ import * as tf from "@tensorflow/tfjs";
 import * as ort from "onnxruntime-web/wasm";
 import { letterboxParams, mapBoxToOriginal, nonMaxSuppress } from "./yolo_geometry";
 
-// ponytail: ONNX Runtime Web is an experimental highest-priority tier (see
-// predictWithONNX() below) — tried first, but ANY failure (model absent, WASM
-// won't init on this WebView, whatever) falls straight through to the
-// TF.js/classifier/dummy chain that already worked before this was added.
-// wasmPaths points at frontend/public/ort/ (plain static files copied from
-// node_modules/onnxruntime-web/dist, same pattern as model_tfjs_yolo/ — not
-// an npm-bundled import, so no Vite asset-hashing uncertainty). numThreads=1
-// because threaded WASM needs SharedArrayBuffer + cross-origin-isolation
-// headers, which aren't obtainable under a file:// WebView origin at all.
-ort.env.wasm.wasmPaths = "./ort/";
+// ONNX Runtime Web (CPU, fp32) is the on-device engine: TF.js WebGL computed the
+// retrained model wrongly on Mali-G57 (every score 0.00). numThreads=1 because
+// threaded WASM needs cross-origin isolation, unavailable under file://.
+// The .wasm is handed over as bytes (see getOnnxSession): fetch() fails on file://.
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.proxy = false;
 
@@ -314,9 +308,11 @@ function getOnnxSession() {
     // fetch() doesn't work under file://, same reason every other loader in this
     // file uses XHR — InferenceSession.create() also accepts a raw ArrayBuffer,
     // so we read the model that way instead of handing it a URL.
-    _onnxSessionPromise = readFile(ONNX_MODEL_PATH).then((buf) =>
-      ort.InferenceSession.create(new Uint8Array(buf), { executionProviders: ["wasm"] })
-    );
+    _onnxSessionPromise = readFile("./ort/ort-wasm-simd-threaded.wasm").then(async (wasm) => {
+      ort.env.wasm.wasmBinary = wasm;
+      const buf = await readFile(ONNX_MODEL_PATH);
+      return ort.InferenceSession.create(new Uint8Array(buf), { executionProviders: ["wasm"] });
+    });
   }
   return _onnxSessionPromise;
 }
