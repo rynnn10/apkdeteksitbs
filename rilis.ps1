@@ -29,6 +29,7 @@ if (-not (Test-Path app\src\main\assets\model_onnx_yolo\best.onnx)) {
 $apk = "app\build\outputs\apk\debug\app-debug.apk"
 
 # satu HP bisa muncul dua kali (IP dan mDNS): pasang sekali per nomor seri
+adb start-server; Start-Sleep 5 # HP Wi-Fi baru muncul beberapa detik setelah adb menyala
 $sudah = @{}
 foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_ -split "\s+")[0] } | Where-Object { $_ -notlike "emulator-*" })) {
     $seri = "$(adb -s $hp shell getprop ro.serialno)".Trim()
@@ -36,6 +37,8 @@ foreach ($hp in @(adb devices | Select-String "\sdevice$" | ForEach-Object { ($_
     adb -s $hp install -r $apk; Assert-Ok "pasang ke $hp"
     $sudah[$seri] = $true
 }
+
+if (-not $sudah.Count) { Write-Host "PERINGATAN: tidak ada HP tersambung, tidak dipasang." -ForegroundColor Yellow }
 
 git push origin HEAD; Assert-Ok "git push"
 if (@(gh release list --repo $Repo -L 100 --json tagName -q ".[].tagName") -contains "v$v") {
