@@ -1,4 +1,4 @@
-## 2.11.1 (2026-12-28)
+## 2.11.2 (2026-12-28)
 - Jendela update baru dengan bar unduhan
 - Update juga dicek saat kembali ke aplikasi
 
